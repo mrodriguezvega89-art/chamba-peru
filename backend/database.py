@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from url_sanitizer import sanitize_url
 
-def save_to_json(jobs, output_path):
+def save_to_json(jobs, output_path, sync_stats=None):
     """Guarda la lista normalizada de empleos en formato JSON para el frontend tras sanitizar y verificar todos los enlaces de destino"""
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     
@@ -26,16 +26,28 @@ def save_to_json(jobs, output_path):
     # Filtrar sólo los empleos activos o vigentes
     active_jobs = [j for j in jobs if j.get('is_active', True)]
     
-    # Ordenar: primero los más recientes
-    active_jobs.sort(key=lambda x: x.get('published_at', ''), reverse=True)
+    # Ordenar estrictamente: Destacadas TOP > Vacantes reales más recientes > Directorio corporativo
+    active_jobs.sort(
+        key=lambda x: (
+            1 if x.get('is_featured') else 0,
+            0 if x.get('is_directory') else 1,
+            x.get('published_at', '')
+        ),
+        reverse=True
+    )
+
+    metadata = {
+        "last_updated": datetime.now(timezone.utc).isoformat(),
+        "total_jobs": len(jobs),
+        "total_active": len(active_jobs),
+        "total_live": sum(1 for j in active_jobs if not j.get('is_directory')),
+        "sources": sorted(list(set(j.get('source', '') for j in jobs if j.get('source'))))
+    }
+    if sync_stats:
+        metadata["sync_stats"] = sync_stats
 
     data = {
-        "metadata": {
-            "last_updated": datetime.now(timezone.utc).isoformat(),
-            "total_jobs": len(jobs),
-            "total_active": len(active_jobs),
-            "sources": list(set(j.get('source', '') for j in jobs))
-        },
+        "metadata": metadata,
         "jobs": active_jobs
     }
 

@@ -78,6 +78,8 @@ def get_cal_jobs():
                 exact_title = "Especialista en Recursos Humanos y Relaciones Laborales"
 
             job_id = hashlib.sha256(f"cal_{href}".encode()).hexdigest()[:16]
+            m_cal_date = re.search(r'/(\d{4})/(\d{2})/(\d{2})/', href)
+            cal_pub = f"{m_cal_date.group(1)}-{m_cal_date.group(2)}-{m_cal_date.group(3)}" if m_cal_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
             jobs.append({
                 "id": job_id,
@@ -91,9 +93,10 @@ def get_cal_jobs():
                 "description": f"Convocatoria oficial para abogados y especialistas legales validada por el Colegio de Abogados de Lima (CAL). Convocatoria: {title}. Descarga las bases oficiales en el enlace de postulación.",
                 "apply_url": href,
                 "source": "Bolsa de Trabajo CAL (Colegio de Abogados de Lima)",
-                "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "published_at": cal_pub,
                 "expires_at": "Convocatoria Oficial",
                 "is_active": True,
+                "is_directory": False,
                 "sector": "Legal y Sector Público",
                 "tags": ["CAL Lima", "Abogados", "Derecho", "Legal", "Poder Judicial"]
             })
@@ -111,9 +114,10 @@ def get_cal_jobs():
             "description": "Bolsa oficial de trabajo del Colegio de Abogados de Lima para plazas en el Poder Judicial, Corte Suprema, ministerios y estudios jurídicos.",
             "apply_url": "https://www.cal.org.pe/v1/bolsa-trabajo-cal",
             "source": "Bolsa de Trabajo CAL (Colegio de Abogados de Lima)",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "published_at": "2026-11-01",
             "expires_at": "Convocatoria Continua",
             "is_active": True,
+            "is_directory": True,
             "sector": "Legal y Sector Público",
             "tags": ["CAL Lima", "Abogados", "Derecho", "Legal"]
         })
@@ -146,9 +150,10 @@ def get_cmp_jobs():
             "description": f"Plaza médica verificada dirigida a médicos colegiados y habilitados a nivel nacional a través del Portal del Empleador del Colegio Médico del Perú. {desc}",
             "apply_url": "https://cmplima.org.pe/trabaja-con-nosotros/",
             "source": "Portal del Empleador CMP (Colegio Médico del Perú)",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "published_at": "2026-11-01",
             "expires_at": "Convocatoria Continua",
             "is_active": True,
+            "is_directory": True,
             "sector": "Salud y Medicina",
             "tags": ["CMP", "Colegio Médico", "Salud", "Medicina", "Médicos"]
         })
@@ -181,9 +186,10 @@ def get_talento_peru_jobs():
             "description": f"Convocatoria oficial del Estado peruano administrada a través del portal Talento Perú de SERVIR. Obligatoria para todas las entidades públicas del país. {desc}",
             "apply_url": "https://www.gob.pe/talento-peru",
             "source": "Talento Perú (SERVIR - Sector Público)",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "published_at": "2026-11-01",
             "expires_at": "Convocatoria Abierta",
             "is_active": True,
+            "is_directory": True,
             "sector": "Sector Público",
             "tags": ["Talento Perú", "SERVIR", "Sector Público", "Estado", "Convocatoria"]
         })
@@ -278,9 +284,10 @@ def get_universities_jobs():
             "description": item["desc"],
             "apply_url": item["url"],
             "source": f"Bolsa Universitaria ({uni_name.split()[0]} {uni_name.split()[1] if len(uni_name.split()) > 1 else ''})",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "published_at": "2026-11-01",
             "expires_at": "Convocatoria Continua",
             "is_active": True,
+            "is_directory": True,
             "sector": "Educación y Universidad",
             "tags": item["tags"] + ["Educación", "Universidad", "Jóvenes Talentos"]
         })

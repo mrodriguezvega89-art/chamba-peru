@@ -127,11 +127,45 @@ const SOFTWARE_LIST = [
   { id: 'CONCAR', label: 'CONCAR / Contable', icon: '🧾' },
 ];
 
+const isIsoDateString = (val) => typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+
+const isPublicSectorJob = (job) => (
+  job.sector === 'Sector Público' ||
+  (job.source && (
+    job.source.includes('Convocatorias') ||
+    job.source.includes('SERVIR') ||
+    job.source.includes('MTC') ||
+    job.source.includes('MVCS') ||
+    job.source.includes('PNSU') ||
+    job.source.includes('Gobierno') ||
+    job.source.includes('Portal Oficial')
+  )) ||
+  (job.tags || []).includes('Sector Público')
+);
+
+const mergeJobsLists = (baseJobs, incomingJobs) => {
+  const byId = new Map();
+  for (const job of baseJobs) {
+    if (job && job.id) byId.set(job.id, job);
+  }
+  for (const job of incomingJobs) {
+    if (job && job.id) {
+      const existing = byId.get(job.id);
+      if (!existing || ((job.published_at || '') >= (existing.published_at || ''))) {
+        byId.set(job.id, job);
+      }
+    }
+  }
+  return Array.from(byId.values());
+};
+
 export default function App() {
   const [jobs, setJobs] = useState([]);
   const [metadata, setMetadata] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [liveLastUpdated, setLiveLastUpdated] = useState(null);
 
   // Filtros
   const [searchTerm, setSearchTerm] = useState('');
@@ -285,17 +319,38 @@ export default function App() {
     { id: 'Agroindustria', label: 'Agroindustria', icon: '🌱' },
   ];
 
-  // Cargar datos
+  // Actualizar vacantes en vivo desde /api/live-jobs (Computrabajo + MTPE)
+  const refreshLiveJobs = async (queryText = '') => {
+    setIsRefreshingLive(true);
+    try {
+      const qParam = queryText && queryText.trim().length >= 3 ? `?q=${encodeURIComponent(queryText.trim())}` : '';
+      const res = await fetch(`/api/live-jobs${qParam}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const liveData = await res.json();
+      if (Array.isArray(liveData?.jobs) && liveData.jobs.length > 0) {
+        setJobs((prev) => mergeJobsLists(prev, liveData.jobs));
+        setLiveLastUpdated(liveData.updated_at || new Date().toISOString());
+      }
+    } catch (err) {
+      console.warn('Actualización en vivo omitida:', err);
+    } finally {
+      setIsRefreshingLive(false);
+    }
+  };
+
+  // Cargar datos iniciales (cache-busted JSON + actualización en vivo)
   useEffect(() => {
-    fetch('/data/jobs.json')
+    const cacheBucket = Math.floor(Date.now() / 60000);
+    fetch(`/data/jobs.json?v=${cacheBucket}`, { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error('No se pudo cargar la lista de empleos');
         return res.json();
       })
       .then((data) => {
-        setJobs(data.jobs || []);
+        setJobs((prev) => mergeJobsLists(data.jobs || [], prev));
         setMetadata(data.metadata || null);
         setLoading(false);
+        refreshLiveJobs();
       })
       .catch((err) => {
         console.error(err);
@@ -434,151 +489,178 @@ export default function App() {
     setVisibleCount(30);
   }, [searchTerm, selectedSector, selectedSoftware, selectedLocation, onlyWithSalary, onlyActive, includePublicSector, onlySaved]);
 
-  // Búsqueda inteligente multi-palabra y en todo el texto (Full-Text Search) con Expansión Semántica
-  const filteredJobs = useMemo(() => {
+  // Evaluador común de filtros de texto/faceta (usado tanto para lista visible como conteo oculto del Estado)
+  const matchesSearchAndFacets = useMemo(() => {
     const rawTokens = normalize(searchTerm).split(' ').filter(Boolean);
     const todayStr = new Date().toISOString().split('T')[0];
 
-    return jobs.filter((job) => {
-      // 0. Filtro estricto de solo vacantes vigentes
-      if (onlyActive) {
-        if (job.is_active === false) return false;
-        if (job.expires_at && job.expires_at < todayStr) return false;
-      }
+    return {
+      rawTokens,
+      matches: (job) => {
+        // 0. Filtro estricto de solo vacantes vigentes (solo comparar fechas YYYY-MM-DD reales)
+        if (onlyActive) {
+          if (job.is_active === false) return false;
+          if (job.expires_at && isIsoDateString(job.expires_at) && job.expires_at.trim() < todayStr) return false;
+        }
 
-      // 0.1 Filtro: Trabajar con el Estado (Desactivado por defecto a petición del usuario)
-      const isPublicJob = job.sector === 'Sector Público' || 
-        (job.source && (
-          job.source.includes('Convocatorias') || 
-          job.source.includes('SERVIR') || 
-          job.source.includes('MTC') || 
-          job.source.includes('MVCS') || 
-          job.source.includes('PNSU') || 
-          job.source.includes('Gobierno') ||
-          job.source.includes('Portal Oficial')
-        )) || 
-        (job.tags || []).includes('Sector Público');
+        // 0.2 Filtro de guardados
+        if (onlySaved && !savedJobs.includes(job.id)) return false;
 
-      // Si el usuario busca explícitamente una entidad o término público, permitir ver resultados coincidentes aun si el botón general está apagado
-      const isExplicitPublicSearch = rawTokens.some(token => 
-        ['sunat', 'sedapal', 'essalud', 'reniec', 'onpe', 'petroperu', 'sutran', 'contraloria', 
-         'midis', 'minsa', 'mtc', 'muni', 'municipalidad', 'banco de la nacion', 'atu', 'sunarp', 
-         'sunafil', 'sunedu', 'osiptel', 'inei', 'corpac', 'mincul', 'mininter', 'mindef', 
-         'produce', 'mvcs', 'mtpe', 'minjus', 'minam', 'servir', 'cas', 'gobierno', 'estado'].some(k => token.includes(k) || k.includes(token))
-      );
+        // 1. Crear documento compuesto con TODO el texto del empleo
+        const fullJobText = normalize(`
+          ${job.title || ''} 
+          ${job.code || ''} 
+          ${job.company || ''} 
+          ${job.sector || ''} 
+          ${job.location || ''} 
+          ${job.salary || ''} 
+          ${job.contract_type || ''} 
+          ${job.description || ''} 
+          ${job.source || ''} 
+          ${(job.tags || []).join(' ')}
+          ${(job.tools || []).join(' ')}
+        `);
 
-      if (!includePublicSector && !isExplicitPublicSearch && isPublicJob) {
-        return false;
-      }
+        // 2. Búsqueda Semántica Flexible con Sinónimos y Variantes Técnicas
+        if (rawTokens.length > 0) {
+          const matchesAllTokens = rawTokens.every(token => {
+            if (fullJobText.includes(token)) return true;
+            if (token === 'civil3d' && (fullJobText.includes('civil 3d') || fullJobText.includes('civil3d'))) return true;
+            if (token === '3d' && fullJobText.includes('civil 3d')) return true;
+            if (token === 'p6' && fullJobText.includes('primavera')) return true;
 
-      // 0.2 Filtro de guardados
-      if (onlySaved && !savedJobs.includes(job.id)) return false;
+            if (token.length > 5) {
+              const stem = token.replace(/(es|os|as|ero|era|ores|ora|ico|ica|al|ia|ado|ada)$/, '');
+              if (stem.length >= 4 && fullJobText.includes(stem)) return true;
+            }
 
-      // 1. Crear documento compuesto con TODO el texto del empleo
-      const fullJobText = normalize(`
-        ${job.title || ''} 
-        ${job.code || ''} 
-        ${job.company || ''} 
-        ${job.sector || ''} 
-        ${job.location || ''} 
-        ${job.salary || ''} 
-        ${job.contract_type || ''} 
-        ${job.description || ''} 
-        ${job.source || ''} 
-        ${(job.tags || []).join(' ')}
-        ${(job.tools || []).join(' ')}
-      `);
-
-      // 2. Búsqueda Semántica Flexible con Sinónimos y Variantes Técnicas
-      if (rawTokens.length > 0) {
-        const matchesAllTokens = rawTokens.every(token => {
-          // A. Coincidencia literal directa
-          if (fullJobText.includes(token)) return true;
-
-          // B. Casos de software compuestos
-          if (token === 'civil3d' && (fullJobText.includes('civil 3d') || fullJobText.includes('civil3d'))) return true;
-          if (token === '3d' && fullJobText.includes('civil 3d')) return true;
-          if (token === 'p6' && fullJobText.includes('primavera')) return true;
-
-          // C. Raíz / Stemming básico en español (cortar sufijos comunes de profesión)
-          if (token.length > 5) {
-            const stem = token.replace(/(es|os|as|ero|era|ores|ora|ico|ica|al|ia|ado|ada)$/, '');
-            if (stem.length >= 4 && fullJobText.includes(stem)) return true;
-          }
-
-          // D. Búsqueda en Diccionario de Sinónimos y Equivalencias
-          for (const [key, synonyms] of Object.entries(SYNONYM_MAP)) {
-            if (key === token || synonyms.includes(token)) {
-              if (synonyms.some(syn => fullJobText.includes(syn))) {
-                return true;
+            for (const [key, synonyms] of Object.entries(SYNONYM_MAP)) {
+              if (key === token || synonyms.includes(token)) {
+                if (synonyms.some(syn => fullJobText.includes(syn))) {
+                  return true;
+                }
               }
             }
-          }
-
-          return false;
-        });
-
-        if (!matchesAllTokens) return false;
-      }
-
-      // 2.1 Filtro directo por Software / Programa Técnico
-      if (selectedSoftware !== 'ALL') {
-        const swNorm = normalize(selectedSoftware);
-        const matchesSw = fullJobText.includes(swNorm) || 
-          (job.tools || []).some(t => normalize(t).includes(swNorm)) ||
-          (job.tags || []).some(t => normalize(t).includes(swNorm));
-        if (!matchesSw) return false;
-      }
-
-      // 3. Filtro por Sector
-      if (selectedSector !== 'ALL') {
-        const sectorNorm = normalize(job.sector || '');
-        const targetSectorNorm = normalize(selectedSector);
-        const sourceNorm = normalize(job.source || '');
-        const tagsNorm = normalize((job.tags || []).join(' '));
-
-        const matchesSector = sectorNorm.includes(targetSectorNorm) || 
-          tagsNorm.includes(targetSectorNorm) || 
-          sourceNorm.includes(targetSectorNorm);
-
-        if (!matchesSector) return false;
-      }
-
-      // 4. Filtro por Ubicación
-      if (selectedLocation !== 'ALL') {
-        const locNorm = normalize(job.location || '');
-        if (selectedLocation === 'Lima' && !locNorm.includes('lima')) return false;
-        if (selectedLocation === 'Remoto' && !locNorm.includes('remoto')) return false;
-        if (selectedLocation === 'Provincias' && (locNorm.includes('lima') || locNorm.includes('remoto'))) return false;
-      }
-
-      // 5. Con sueldo visible
-      if (onlyWithSalary) {
-        if (!job.salary || job.salary.includes('No especificado') || job.salary.includes('A convenir') || job.salary.includes('A tratar')) {
-          return false;
+            return false;
+          });
+          if (!matchesAllTokens) return false;
         }
-      }
 
-      return true;
-    }).sort((a, b) => {
-      // Vacantes destacadas siempre en el TOP absoluto de la lista
+        // 2.1 Filtro directo por Software / Programa Técnico
+        if (selectedSoftware !== 'ALL') {
+          const swNorm = normalize(selectedSoftware);
+          const matchesSw = fullJobText.includes(swNorm) ||
+            (job.tools || []).some(t => normalize(t).includes(swNorm)) ||
+            (job.tags || []).some(t => normalize(t).includes(swNorm));
+          if (!matchesSw) return false;
+        }
+
+        // 3. Filtro por Sector
+        if (selectedSector !== 'ALL') {
+          const sectorNorm = normalize(job.sector || '');
+          const targetSectorNorm = normalize(selectedSector);
+          const sourceNorm = normalize(job.source || '');
+          const tagsNorm = normalize((job.tags || []).join(' '));
+          const matchesSector = sectorNorm.includes(targetSectorNorm) ||
+            tagsNorm.includes(targetSectorNorm) ||
+            sourceNorm.includes(targetSectorNorm);
+          if (!matchesSector) return false;
+        }
+
+        // 4. Filtro por Ubicación (soporta chips y escritura libre de cualquier ciudad/región)
+        if (selectedLocation !== 'ALL') {
+          const locNorm = normalize(job.location || '');
+          const targetLoc = normalize(selectedLocation);
+          if (targetLoc === 'lima') {
+            if (!locNorm.includes('lima')) return false;
+          } else if (targetLoc === 'remoto') {
+            if (!locNorm.includes('remoto')) return false;
+          } else if (targetLoc === 'provincias') {
+            if (locNorm.includes('lima') || locNorm.includes('remoto')) return false;
+          } else if (!locNorm.includes(targetLoc)) {
+            return false;
+          }
+        }
+
+        // 5. Con sueldo visible
+        if (onlyWithSalary) {
+          if (!job.salary || job.salary.includes('No especificado') || job.salary.includes('A convenir') || job.salary.includes('A tratar')) {
+            return false;
+          }
+        }
+
+        return true;
+      }
+    };
+  }, [searchTerm, selectedSector, selectedSoftware, selectedLocation, onlyWithSalary, onlyActive, onlySaved, savedJobs]);
+
+  // Búsqueda inteligente con prioridad estricta: Destacadas > Vacantes reales recientes > Directorio estático
+  const { filteredJobs, hiddenPublicMatchesCount } = useMemo(() => {
+    const isExplicitPublicSearch = matchesSearchAndFacets.rawTokens.some(token =>
+      ['sunat', 'sedapal', 'essalud', 'reniec', 'onpe', 'petroperu', 'sutran', 'contraloria',
+       'midis', 'minsa', 'mtc', 'muni', 'municipalidad', 'banco de la nacion', 'atu', 'sunarp',
+       'sunafil', 'sunedu', 'osiptel', 'inei', 'corpac', 'mincul', 'mininter', 'mindef',
+       'produce', 'mvcs', 'mtpe', 'minjus', 'minam', 'servir', 'cas', 'gobierno', 'estado'].some(k => token.includes(k) || k.includes(token))
+    );
+
+    const visible = [];
+    let hiddenPubCount = 0;
+
+    for (const job of jobs) {
+      if (!matchesSearchAndFacets.matches(job)) continue;
+      const isPub = isPublicSectorJob(job);
+      if (!includePublicSector && !isExplicitPublicSearch && isPub) {
+        hiddenPubCount += 1;
+        continue;
+      }
+      visible.push(job);
+    }
+
+    visible.sort((a, b) => {
       if (a.is_featured && !b.is_featured) return -1;
       if (!a.is_featured && b.is_featured) return 1;
-      return new Date(b.published_at || 0) - new Date(a.published_at || 0);
+      if (!a.is_directory && b.is_directory) return -1;
+      if (a.is_directory && !b.is_directory) return 1;
+      return (b.published_at || '').localeCompare(a.published_at || '');
     });
-  }, [jobs, searchTerm, selectedSector, selectedSoftware, selectedLocation, onlyWithSalary, onlyActive, includePublicSector, onlySaved, savedJobs]);
+
+    return { filteredJobs: visible, hiddenPublicMatchesCount: hiddenPubCount };
+  }, [jobs, matchesSearchAndFacets, includePublicSector]);
 
   // Lista visible paginada
   const displayedJobs = useMemo(() => {
     return filteredJobs.slice(0, visibleCount);
   }, [filteredJobs, visibleCount]);
 
-  // Formato de fecha
-  const formatDate = (isoString) => {
+  // Formato legible y exacto de fecha (sin desfase UTC -> Perú)
+  const formatDate = (isoString, relHint = '') => {
+    if (relHint && isoString && isoString.includes('T')) {
+      const diffMin = Math.max(1, Math.round((Date.now() - new Date(isoString).getTime()) / 60000));
+      if (diffMin < 60) return `Hace ${diffMin} min`;
+      if (diffMin < 1440) return `Hace ${Math.floor(diffMin / 60)} h`;
+    }
     if (!isoString) return 'Reciente';
     try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+      if (isoString.includes('T')) {
+        const d = new Date(isoString);
+        const diffMin = Math.max(1, Math.round((Date.now() - d.getTime()) / 60000));
+        if (diffMin < 60) return `Hace ${diffMin} min`;
+        if (diffMin < 1440) return `Hace ${Math.floor(diffMin / 60)} h`;
+        return d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+      }
+      const m = isoString.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (m) {
+        const y = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10) - 1;
+        const da = parseInt(m[3], 10);
+        const now = new Date();
+        if (y === now.getFullYear() && mo === now.getMonth() && da === now.getDate()) {
+          return 'Hoy';
+        }
+        const localDate = new Date(y, mo, da);
+        return localDate.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
+      }
+      return isoString;
     } catch {
       return isoString;
     }
@@ -698,7 +780,9 @@ export default function App() {
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-blue-900/50 text-blue-200 text-[11px] font-semibold border border-blue-700/40">
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Portal Oficial de Empleos en Perú — 2,200+ vacantes verificadas</span>
+              <span>
+                Portal Oficial de Empleos en Perú — {jobs.length > 0 ? `${jobs.length.toLocaleString('es-PE')} vacantes activas verificadas` : '2,500+ vacantes verificadas'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-tight">
               ¡Encuentra tu próxima <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-rose-300 to-white">chamba</span> hoy mismo!
@@ -716,6 +800,12 @@ export default function App() {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      refreshLiveJobs(searchTerm);
+                      window.scrollTo({ top: 380, behavior: 'smooth' });
+                    }
+                  }}
                   placeholder="Puesto, empresa o palabra clave (ej. cadista, chofer, ventas)..."
                   className="w-full text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none text-sm font-medium"
                 />
@@ -749,6 +839,7 @@ export default function App() {
               {/* Botón Rojo "Buscar" */}
               <button
                 onClick={() => {
+                  refreshLiveJobs(searchTerm);
                   window.scrollTo({ top: 380, behavior: 'smooth' });
                 }}
                 className="w-full sm:w-auto px-8 py-3 rounded-xl sm:rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-sm shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
@@ -1011,16 +1102,51 @@ export default function App() {
             )}
           </div>
 
-          <div className="text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>Actualización cada 6h (6am, 12pm, 6pm, 12am)</span>
-            </div>
-            {metadata?.last_updated && (
-              <span className="hidden md:inline text-slate-400">• Sincronizado: {new Date(metadata.last_updated).toLocaleDateString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span>
+          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+            {(liveLastUpdated || metadata?.last_updated) && (
+              <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg font-medium">
+                <Clock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  Actualizado:{' '}
+                  <strong>
+                    {new Date(liveLastUpdated || metadata.last_updated).toLocaleDateString('es-PE', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
+                  </strong>
+                </span>
+              </div>
             )}
+            <button
+              type="button"
+              onClick={() => refreshLiveJobs(searchTerm)}
+              disabled={isRefreshingLive}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              title="Buscar vacantes recién publicadas ahora mismo"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLive ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingLive ? 'Actualizando...' : 'Actualizar ahora'}</span>
+            </button>
           </div>
         </div>
+
+        {/* Aviso si hay resultados adicionales en Convocatorias del Estado al buscar */}
+        {!loading && !includePublicSector && hiddenPublicMatchesCount > 0 && searchTerm.trim() && (
+          <div className="mb-5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="text-amber-900">
+              🏛️ También encontramos <strong>{hiddenPublicMatchesCount}</strong> {hiddenPublicMatchesCount === 1 ? 'convocatoria' : 'convocatorias'} del Estado para <strong>"{searchTerm}"</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={() => setIncludePublicSector(true)}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold transition-colors cursor-pointer self-start sm:self-auto"
+            >
+              Ver convocatorias del Estado
+            </button>
+          </div>
+        )}
 
         {/* Loading state */}
         {loading && (
@@ -1053,22 +1179,32 @@ export default function App() {
               <h3 className="text-base font-bold text-slate-800">No encontramos ofertas con esos criterios</h3>
               <p className="text-xs text-slate-500 mt-1">Prueba con términos más sencillos (ej. 'asistente', 'lima', 'banco') o limpia los filtros.</p>
             </div>
-            <button
-              onClick={() => { setSearchTerm(''); setSelectedSector('ALL'); setSelectedLocation('ALL'); setOnlyWithSalary(false); setOnlySaved(false); }}
-              className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition"
-            >
-              Ver todo el catálogo ({jobs.length} ofertas)
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {!includePublicSector && hiddenPublicMatchesCount > 0 && (
+                <button
+                  onClick={() => setIncludePublicSector(true)}
+                  className="px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-semibold hover:bg-amber-700 transition cursor-pointer"
+                >
+                  🏛️ Ver {hiddenPublicMatchesCount} en Convocatorias del Estado
+                </button>
+              )}
+              <button
+                onClick={() => { setSearchTerm(''); setSelectedSector('ALL'); setSelectedLocation('ALL'); setOnlyWithSalary(false); setOnlySaved(false); }}
+                className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
+              >
+                Ver todo el catálogo ({jobs.length} ofertas)
+              </button>
+            </div>
           </div>
         )}
 
         {/* Listado de Tarjetas de Empleo (Con Microdatos Schema.org/JobPosting para Google Jobs) */}
         <div className="space-y-4">
           {displayedJobs.map((job) => {
-            const isPublicSector = job.source.includes('Convocatorias') || job.source.includes('Talento');
-            const isCip = job.source.includes('CIP');
-            const isCal = job.source.includes('CAL');
-            const isCmp = job.source.includes('CMP');
+            const isPublicSector = isPublicSectorJob(job);
+            const isCip = (job.source || '').includes('CIP');
+            const isCal = (job.source || '').includes('CAL');
+            const isCmp = (job.source || '').includes('CMP');
             const isSaved = savedJobs.includes(job.id);
             const isHighlighted = highlightedJobId === job.id;
             const isFeatured = !!job.is_featured;
@@ -1167,7 +1303,7 @@ export default function App() {
                     {/* Badge de Vigencia Oficial */}
                     {(() => {
                       const todayStr = new Date().toISOString().split('T')[0];
-                      const isExpired = (job.expires_at && job.expires_at < todayStr) || job.is_active === false;
+                      const isExpired = (job.expires_at && isIsoDateString(job.expires_at) && job.expires_at.trim() < todayStr) || job.is_active === false;
                       if (isExpired) {
                         return (
                           <span className="text-[11px] font-bold text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 flex items-center gap-1">
@@ -1240,9 +1376,9 @@ export default function App() {
                       </span>
                     )}
 
-                    <span className="flex items-center gap-1 text-slate-400">
-                      <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span itemProp="datePosted">Pub: {formatDate(job.published_at)}</span>
+                    <span className="flex items-center gap-1 text-slate-500 font-medium">
+                      <Clock className="w-3.5 h-3.5 shrink-0 text-blue-500" />
+                      <span itemProp="datePosted">Pub: {formatDate(job.published_at, job.published_relative)}</span>
                     </span>
 
                     {job.expires_at && (

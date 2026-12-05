@@ -16,10 +16,31 @@ import ssl
 import hashlib
 import urllib.request
 import urllib.parse
+import time
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 
-USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+CHROME_HEADERS = {
+    'User-Agent': USER_AGENT,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-PE,es;q=0.9,en;q=0.8'
+}
+
+
+def urlopen_with_retry(req_or_url, ctx=None, timeout=22, retries=2):
+    headers = dict(CHROME_HEADERS)
+    for attempt in range(retries):
+        try:
+            if isinstance(req_or_url, str):
+                req = urllib.request.Request(req_or_url, headers=headers)
+            else:
+                req = req_or_url
+            return urllib.request.urlopen(req, context=ctx, timeout=timeout)
+        except Exception:
+            if attempt == retries - 1:
+                raise
+            time.sleep(1.5)
 
 def get_ssl_context():
     ctx = ssl.create_default_context()
@@ -65,8 +86,8 @@ def scrape_servir_talento_peru(max_pages=5):
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     try:
-        req = urllib.request.Request(base_url, headers={'User-Agent': USER_AGENT})
-        resp = urllib.request.urlopen(req, context=ctx, timeout=12)
+        req = urllib.request.Request(base_url, headers=CHROME_HEADERS)
+        resp = urlopen_with_retry(req, ctx=ctx, timeout=22, retries=2)
         html = resp.read().decode('utf-8', errors='ignore')
         cookies = resp.headers.get('Set-Cookie', '')
 
@@ -176,8 +197,8 @@ def scrape_mtc_cas():
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-        html = urllib.request.urlopen(req, context=ctx, timeout=12).read().decode('utf-8', errors='ignore')
+        req = urllib.request.Request(url, headers=CHROME_HEADERS)
+        html = urlopen_with_retry(req, ctx=ctx, timeout=22, retries=2).read().decode('utf-8', errors='ignore')
         soup = BeautifulSoup(html, 'html.parser')
 
         for tr in soup.find_all('tr'):
@@ -238,8 +259,8 @@ def scrape_mvcs_cac():
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-        html = urllib.request.urlopen(req, context=ctx, timeout=12).read().decode('utf-8', errors='ignore')
+        req = urllib.request.Request(url, headers=CHROME_HEADERS)
+        html = urlopen_with_retry(req, ctx=ctx, timeout=22, retries=2).read().decode('utf-8', errors='ignore')
         soup = BeautifulSoup(html, 'html.parser')
 
         table = soup.find('table', {'id': re.compile(r'grvConvocatoria', re.I)})
@@ -365,8 +386,8 @@ def scrape_mvcs_conperne():
     today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-        html = urllib.request.urlopen(req, context=ctx, timeout=12).read().decode('utf-8', errors='ignore')
+        req = urllib.request.Request(url, headers=CHROME_HEADERS)
+        html = urlopen_with_retry(req, ctx=ctx, timeout=22, retries=2).read().decode('utf-8', errors='ignore')
         soup = BeautifulSoup(html, 'html.parser')
 
         # Buscar convocatorias vigentes en texto
@@ -410,10 +431,9 @@ def scrape_mvcs_conperne():
 def scrape_mvcs_requerimientos():
     jobs = []
     url = "https://ww3.vivienda.gob.pe/transparencia/requerimientosMVCS.aspx"
-    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     # Portal institucional de requerimientos de servicios y locación de personal del MVCS
-    job_id = hashlib.sha256(f"mvcs_req_portal_{today_iso}".encode('utf-8')).hexdigest()[:16]
+    job_id = hashlib.sha256("mvcs_req_portal_direct".encode('utf-8')).hexdigest()[:16]
     jobs.append({
         "id": job_id,
         "title": "Requerimientos de Servicios y Locación de Personal MVCS",
@@ -426,9 +446,10 @@ def scrape_mvcs_requerimientos():
         "description": "Portal oficial de transparencia y requerimientos de servicios, consultorías y locación de personal del Ministerio de Vivienda, Construcción y Saneamiento. Actualización continua conforme a la Ley de Contrataciones del Estado.",
         "apply_url": url,
         "source": "MVCS - Transparencia Requerimientos",
-        "published_at": today_iso,
+        "published_at": "2026-11-01",
         "expires_at": "",
         "is_active": True,
+        "is_directory": True,
         "sector": "Sector Público",
         "tags": ["MVCS", "Vivienda", "Requerimientos", "Locación", "Sector Público"]
     })
@@ -738,7 +759,7 @@ def scrape_direct_institutional_portals():
     ]
 
     for p in portals:
-        job_id = hashlib.sha256(f"{p['code']}_{today_iso}".encode('utf-8')).hexdigest()[:16]
+        job_id = hashlib.sha256(f"{p['code']}".encode('utf-8')).hexdigest()[:16]
         jobs.append({
             "id": job_id,
             "title": p["title"],
@@ -751,9 +772,10 @@ def scrape_direct_institutional_portals():
             "description": p["description"],
             "apply_url": p["url"],
             "source": f"Portal Oficial {p['company']}",
-            "published_at": today_iso,
+            "published_at": "2026-11-01",
             "expires_at": "",
             "is_active": True,
+            "is_directory": True,
             "sector": "Sector Público",
             "tags": p["tags"]
         })

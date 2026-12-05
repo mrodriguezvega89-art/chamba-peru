@@ -1084,9 +1084,10 @@ def get_top100_jobs():
                 "description": desc,
                 "apply_url": portal_url,
                 "source": f"Trabaja con Nosotros ({company_name})",
-                "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "published_at": "2026-11-01",
                 "expires_at": "Convocatoria Abierta",
                 "is_active": True,
+                "is_directory": True,
                 "sector": sector,
                 "tags": [sector, company_name.split()[0], "Planilla", "Perú", "Oficial"]
             })

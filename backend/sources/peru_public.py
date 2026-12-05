@@ -7,16 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
 PUBLIC_ENDPOINTS = [
-    # Departamentos de Perú
-    ("LIMA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LIMA-15.html"),
+    # Departamentos de Perú (ordenados por publicación más reciente)
+    ("LIMA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LIMA-15.html?sort=1-fechapublicacion"),
     ("LIMA-P2", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LIMA-15.html?page=2&sort=1-fechapublicacion"),
     ("LIMA-P3", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LIMA-15.html?page=3&sort=1-fechapublicacion"),
-    ("AREQUIPA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-AREQUIPA-4.html"),
+    ("AREQUIPA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-AREQUIPA-4.html?sort=1-fechapublicacion"),
     ("AREQUIPA-P2", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-AREQUIPA-4.html?page=2&sort=1-fechapublicacion"),
-    ("CUSCO", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-CUSCO-7.html"),
-    ("LA LIBERTAD", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LA-LIBERTAD-13.html"),
-    ("PIURA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-PIURA-20.html"),
-    ("CALLAO", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-CALLAO-8.html"),
+    ("CUSCO", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-CUSCO-7.html?sort=1-fechapublicacion"),
+    ("LA LIBERTAD", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-LA-LIBERTAD-13.html?sort=1-fechapublicacion"),
+    ("PIURA", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-PIURA-20.html?sort=1-fechapublicacion"),
+    ("CALLAO", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-CALLAO-8.html?sort=1-fechapublicacion"),
     ("JUNIN", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-JUNIN-12.html"),
     ("ANCASH", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-ANCASH-2.html"),
     ("PUNO", "https://www.convocatoriasdetrabajo.com/buscar-trabajos-en-PUNO-21.html"),
@@ -259,11 +259,26 @@ def parse_convocatoria_articles(html, default_company="Sector Público"):
         if info_match:
             info_block = clean_text(info_match.group(1))
             
-        # 9. Fecha límite / Vigencia
+        # 9. Fecha límite / Vigencia (convertir "17 dic 2026" -> "2026-12-17")
         vigente_hasta = ""
-        vig_match = re.search(r'Vigente hasta:\s*([^\n<]+)', art, re.I)
+        art_plain = clean_text(art)
+        vig_match = re.search(r'Vigente\s+hasta:\s*(\d{1,2}\s+[a-z]{3,12}\s+\d{4})', art_plain, re.I)
         if vig_match:
-            vigente_hasta = clean_text(vig_match.group(1))
+            raw_exp = vig_match.group(1).strip().lower()
+            es_months = {
+                'ene': 1, 'feb': 2, 'mar': 3, 'abr': 4, 'may': 5, 'jun': 6,
+                'jul': 7, 'ago': 8, 'sep': 9, 'set': 9, 'oct': 10, 'nov': 11, 'dic': 12
+            }
+            m_parts = re.match(r'^(\d{1,2})\s+([a-z]{3,12})\s+(\d{4})$', raw_exp)
+            if m_parts:
+                d_num = int(m_parts.group(1))
+                m_key = m_parts.group(2)[:3]
+                y_num = int(m_parts.group(3))
+                if m_key in es_months:
+                    try:
+                        vigente_hasta = datetime(y_num, es_months[m_key], d_num).strftime("%Y-%m-%d")
+                    except Exception:
+                        vigente_hasta = ""
 
         # ID único reproducible
         job_id = hashlib.sha256(f"pe_public_{company}_{exact_title}_{apply_url}".encode('utf-8')).hexdigest()[:16]

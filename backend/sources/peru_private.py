@@ -92,17 +92,57 @@ def get_cip_lima_jobs():
         else:
             raw_target = filename
 
+        # Detectar fecha real de publicación desde la ruta WordPress (/YYYY/MM/) y fecha límite desde el texto
+        today_utc = datetime.now(timezone.utc)
+        today_str = today_utc.strftime("%Y-%m-%d")
+        wp_date = None
+        m_wp_date = re.search(r'/uploads/(\d{4})/(\d{2})/', href)
+        if m_wp_date:
+            wp_y, wp_m = int(m_wp_date.group(1)), int(m_wp_date.group(2))
+            candidate = f"{wp_y:04d}-{wp_m:02d}-01"
+            if candidate <= today_str:
+                wp_date = candidate
+            else:
+                wp_date = today_str
+
+        expires_val = "Ver bases en PDF"
+        m_full_date = re.search(r'(\d{1,2})/(\d{1,2})/(\d{2,4})', raw_target)
+        parsed_text_date = None
+        if m_full_date:
+            d, m, y = int(m_full_date.group(1)), int(m_full_date.group(2)), int(m_full_date.group(3))
+            if y < 100:
+                y += 2000
+            try:
+                dt_txt = datetime(y, m, d)
+                if 2025 <= dt_txt.year <= today_utc.year + 1:
+                    parsed_text_date = dt_txt.strftime("%Y-%m-%d")
+                    expires_val = parsed_text_date
+            except Exception:
+                pass
+
+        if wp_date:
+            pub_date = wp_date
+        elif parsed_text_date and parsed_text_date <= today_str:
+            pub_date = parsed_text_date
+        else:
+            pub_date = today_str
+
+        # Limpiar fecha del título antes de buscar nombre de empresa
+        raw_clean_target = re.sub(r'\b\d{1,2}/\d{1,2}/\d{2,4}\b', '', raw_target).strip(' –-/')
+
         # Detectar si hay una empresa específica en el título (ej. "S.A.C.", "S.A.")
         company_name = "Colegio de Ingenieros del Perú (CIP Lima) / Empresa Afiliada"
-        sac_match = re.search(r'([A-Za-z0-9áéíóúÁÉÍÓÚñÑ& ]+(?:S\.A\.C\.|S\.A\.|E\.I\.R\.L\.|S\.R\.L\.))', raw_target, re.I)
+        sac_match = re.search(r'([A-Za-z0-9áéíóúÁÉÍÓÚñÑ&.\- ]+(?:S\.A\.C\.|S\.A\.|E\.I\.R\.L\.|S\.R\.L\.))', raw_clean_target, re.I)
         if sac_match:
-            comp_candidate = sac_match.group(1).strip()
-            if len(comp_candidate) > 4:
+            comp_candidate = sac_match.group(1).strip(' –-')
+            remaining = raw_clean_target.replace(sac_match.group(1), '').strip(' –-/')
+            # Solo reemplazar empresa si queda un título de puesto real
+            if len(comp_candidate) > 4 and len(clean_cip_title(remaining)) >= 5:
                 company_name = comp_candidate
-                raw_target = raw_target.replace(comp_candidate, '').strip(' –-')
+                raw_clean_target = remaining
 
-        exact_title = clean_cip_title(raw_target)
-        if len(exact_title) < 4 or any(k in exact_title.lower() for k in ['cronograma', 'documentos', 'modificacion', 'bases']):
+        exact_title = clean_cip_title(raw_clean_target)
+        if len(exact_title) < 4 or exact_title.startswith('/') or any(k in exact_title.lower() for k in ['cronograma', 'documentos', 'modificacion', 'bases']):
             continue
 
         job_id = hashlib.sha256(f"cip_lima_{href}".encode()).hexdigest()[:16]
@@ -110,6 +150,7 @@ def get_cip_lima_jobs():
         jobs.append({
             "id": job_id,
             "title": exact_title,
+            "code": "",
             "company": company_name,
             "company_logo": "https://ciplima.org.pe/wp-content/uploads/2021/04/logo-cip-cdlima.png",
             "location": "Lima, Perú",
@@ -118,9 +159,10 @@ def get_cip_lima_jobs():
             "description": f"Convocatoria oficial para ingenieros colegiados y profesionales técnicos ({exact_title}). Descarga las bases y perfil requerido en el enlace oficial de postulación.",
             "apply_url": href,
             "source": "Bolsa de Trabajo CIP Lima",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-            "expires_at": "Ver bases en PDF",
+            "published_at": pub_date,
+            "expires_at": expires_val,
             "is_active": True,
+            "is_directory": False,
             "sector": "Ingeniería y Construcción",
             "tags": ["CIP Lima", "Ingeniería", "Lima", "Colegiados", "Construcción"]
         })
@@ -198,9 +240,10 @@ def get_delosi_jobs():
                 "description": desc,
                 "apply_url": apply_url,
                 "source": "Trabaja con Nosotros (Portal Delosi)",
-                "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                "published_at": "2026-11-01",
                 "expires_at": "Convocatoria Continua",
                 "is_active": True,
+                "is_directory": True,
                 "tags": [brand_name.split()[0], "Restaurantes", "Planilla", "Lima", "Estudiantes"]
             })
     print(f"[peru_private] Grupo Delosi: {len(jobs)} vacantes corporativas generadas.")
@@ -249,6 +292,7 @@ def get_typsa_jobs():
                     "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                     "expires_at": "",
                     "is_active": True,
+                    "is_directory": False,
                     "sector": "Ingeniería y Construcción",
                     "tags": ["TYPSA", "Ingeniería", "Infraestructura", "Construcción"]
                 })
@@ -328,9 +372,10 @@ def get_corporate_peru_jobs():
             "description": c["description"],
             "apply_url": c["apply_url"],
             "source": f"Trabaja con Nosotros ({c['company']})",
-            "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "published_at": "2026-11-01",
             "expires_at": "Convocatoria Continua",
             "is_active": True,
+            "is_directory": True,
             "tags": c["tags"]
         })
     return jobs

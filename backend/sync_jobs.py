@@ -1,7 +1,8 @@
 import os
+import re
 import sys
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # Añadir directorio actual al path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -14,18 +15,61 @@ from sources.peru_top100 import get_top100_jobs
 from sources.peru_construction import get_construction_realestate_jobs
 from sources.peru_universities_colleges import get_all_universities_and_colleges_jobs
 from sources.peru_mtpe import get_mtpe_jobs
+from sources.peru_computrabajo import get_computrabajo_jobs
 from sources.remote_apis import get_remote_jobs
 from sources.ats_boards import get_ats_jobs
 from database import save_to_json, sync_to_supabase
 from seo_generator import generate_seo_assets
 
+
+def _load_previous_jobs(json_path):
+    """Carga el JSON previo para preservar fechas de descubrimiento y respaldo ante fallos de red."""
+    prev_by_id = {}
+    prev_by_source = {}
+    if not os.path.exists(json_path):
+        return prev_by_id, prev_by_source
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            for j in data.get("jobs", []):
+                jid = j.get("id")
+                src = j.get("source", "")
+                if jid:
+                    prev_by_id[jid] = j
+                if src:
+                    prev_by_source.setdefault(src, []).append(j)
+    except Exception as e:
+        print(f"[Cache] No se pudo leer JSON previo: {e}")
+    return prev_by_id, prev_by_source
+
+
+def _is_recent_backup(job, min_date_str, today_str):
+    exp = (job.get("expires_at") or "").strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", exp) and exp < today_str:
+        return False
+    pub = (job.get("published_at") or "")[:10]
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", pub) and pub < min_date_str:
+        return False
+    return True
+
+
 def run_synchronization():
-    print(f"===========================================================")
-    print(f"  SINCRONIZACIÓN DIARIA DE EMPLEOS - CHAMBA PERÚ")
-    print(f"  Hora de inicio: {datetime.now(timezone.utc).isoformat()}")
-    print(f"===========================================================")
+    now_utc = datetime.now(timezone.utc)
+    now_iso_sec = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_str = now_utc.strftime("%Y-%m-%d")
+    backup_cutoff_str = (now_utc - timedelta(days=10)).strftime("%Y-%m-%d")
+
+    print("===========================================================")
+    print("  SINCRONIZACIÓN AUTOMÁTICA DE EMPLEOS - CHAMBA PERÚ")
+    print(f"  Hora de inicio: {now_utc.isoformat()}")
+    print("===========================================================")
+
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    json_path = os.path.join(base_dir, "web", "public", "data", "jobs.json")
+    prev_by_id, prev_by_source = _load_previous_jobs(json_path)
 
     all_jobs = []
+    sync_stats = {}
 
     # 0. Vacantes Destacadas / Patrocinadas (Prioritarias de empresas locales)
     try:
@@ -34,128 +78,124 @@ def run_synchronization():
             with open(featured_file, "r", encoding="utf-8") as f:
                 featured_data = json.load(f)
                 active_featured = []
-                today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
                 for fj in featured_data:
-                    # Si no ha vencido, mantenerla en el TOP
-                    if not fj.get("expires_at") or fj.get("expires_at") >= today_str:
+                    exp = fj.get("expires_at") or ""
+                    if not re.match(r"^\d{4}-\d{2}-\d{2}$", exp) or exp >= today_str:
                         fj["is_featured"] = True
+                        fj["is_directory"] = False
                         active_featured.append(fj)
                 all_jobs.extend(active_featured)
+                sync_stats["featured"] = len(active_featured)
                 print(f"[Featured] {len(active_featured)} vacantes destacadas cargadas en el TOP.")
     except Exception as e:
+        sync_stats["featured"] = 0
         print(f"[Error] Falló la carga de vacantes destacadas: {e}")
 
-    # 1. Convocatorias públicas de Perú (Estado, Ministerios, Entidades en los 25 departamentos)
-    try:
-        public_jobs = get_peru_public_jobs()
-        all_jobs.extend(public_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción pública: {e}")
+    # 1. Fuentes dinámicas en tiempo real (Privado + Público)
+    extractors = [
+        ("computrabajo", get_computrabajo_jobs, ["Computrabajo Perú"]),
+        ("mtpe", lambda: get_mtpe_jobs(max_jobs=100), ["MTPE Empleos Perú"]),
+        ("convocatorias_peru", get_peru_public_jobs, ["Convocatorias Perú (Datos Públicos)"]),
+        ("gov_portals", get_all_government_portal_jobs, ["SERVIR - Talento Perú", "MTC - Convocatoria CAS", "MVCS - Convocatorias CAC", "PNSU - Saneamiento Urbano"]),
+        ("peru_private", get_peru_private_jobs, ["Bolsa de Trabajo CIP Lima", "TYPSA Portal de Empleo"]),
+        ("univ_colleges", get_all_universities_and_colleges_jobs, []),
+        ("remote_apis", get_remote_jobs, ["Jobicy (API Oficial)", "Remotive (API Oficial)"]),
+        ("ats_boards", get_ats_jobs, []),
+        ("agro_tech", get_agro_and_specialized_professions_jobs, []),
+        ("top100", get_top100_jobs, []),
+        ("construction", get_construction_realestate_jobs, []),
+    ]
 
-    # 1.1 Portales Oficiales del Estado (SERVIR Talento Perú, MTC CAS, MVCS CAC, PNSU, MVCS Conperne, MVCS Requerimientos)
-    try:
-        gov_jobs = get_all_government_portal_jobs()
-        all_jobs.extend(gov_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de portales oficiales del Estado: {e}")
+    for key, fn, critical_sources in extractors:
+        extracted = []
+        try:
+            extracted = fn() or []
+        except Exception as e:
+            print(f"[Error] Falló extractor {key}: {e}")
 
-    # 1.1.1 Empleos Perú (MTPE - Ministerio de Trabajo y Promoción del Empleo)
-    try:
-        mtpe_jobs = get_mtpe_jobs(max_jobs=60)
-        all_jobs.extend(mtpe_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de MTPE Empleos Perú: {e}")
+        sync_stats[key] = len(extracted)
 
-    # 1.2 Sector Agrícola, Riego, Programas Técnicos (AutoCAD, Civil 3D, etc.) e Ingenierías Especializadas
-    try:
-        agro_tech_jobs = get_agro_and_specialized_professions_jobs()
-        all_jobs.extend(agro_tech_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción agroindustrial y técnica: {e}")
+        # Respaldo inteligente: si una fuente crítica remota devolvió 0 (timeout o bloqueo IP), conservar vigentes recientes del cache previo
+        if critical_sources:
+            found_sources = {j.get("source") for j in extracted}
+            for src_name in critical_sources:
+                if src_name not in found_sources and src_name in prev_by_source:
+                    recovered = [
+                        old_j for old_j in prev_by_source[src_name]
+                        if _is_recent_backup(old_j, backup_cutoff_str, today_str)
+                    ]
+                    if recovered:
+                        extracted.extend(recovered)
+                        sync_stats[f"{key}_cached_{src_name[:12]}"] = len(recovered)
+                        print(f"[Cache Fallback] Se conservaron {len(recovered)} vacantes vigentes previas de '{src_name}' tras fallo temporal.")
 
-    # 2. Empresas privadas de Perú (CIP Lima, Delosi Starbucks/KFC, TYPSA, etc.)
-    try:
-        private_jobs = get_peru_private_jobs()
-        all_jobs.extend(private_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de empresas privadas: {e}")
+        all_jobs.extend(extracted)
 
-    # 3. Directorio de las 100 Empresas Líderes en Perú (Banca, Retail, Minería, Consumo, Telco, etc.)
-    try:
-        top100_jobs = get_top100_jobs()
-        all_jobs.extend(top100_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de Top 100 empresas: {e}")
-
-    # 4. Constructoras, Contratistas e Inmobiliarias de Perú (50 empresas)
-    try:
-        const_jobs = get_construction_realestate_jobs()
-        all_jobs.extend(const_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de constructoras e inmobiliarias: {e}")
-
-    # 5. Colegios Profesionales (CMP, CAL), Talento Perú (SERVIR) y Universidades de Perú (UPC, UNI, ULima, etc.)
-    try:
-        univ_colleges_jobs = get_all_universities_and_colleges_jobs()
-        all_jobs.extend(univ_colleges_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de universidades y colegios: {e}")
-
-    # 2. Empleos remotos abiertos a Perú y LATAM (APIs Oficiales)
-    try:
-        remote_jobs = get_remote_jobs()
-        all_jobs.extend(remote_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción de APIs remotas: {e}")
-
-    # 3. Empleos de tableros ATS (Greenhouse / Lever)
-    try:
-        ats_jobs = get_ats_jobs()
-        all_jobs.extend(ats_jobs)
-    except Exception as e:
-        print(f"[Error] Falló la extracción ATS: {e}")
-
-    # 4. Normalización estricta de vigencia por fecha de vencimiento
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # 2. Preservar fecha real de descubrimiento para portales que no publican hora exacta
+    sources_without_exact_date = {
+        "Convocatorias Perú (Datos Públicos)",
+        "TYPSA Portal de Empleo"
+    }
     for j in all_jobs:
-        exp = j.get('expires_at')
+        jid = j.get("id")
+        src = j.get("source", "")
+        if j.get("is_directory"):
+            continue
+        if src in sources_without_exact_date:
+            prev_job = prev_by_id.get(jid)
+            if prev_job and prev_job.get("published_at"):
+                j["published_at"] = prev_job["published_at"]
+            elif j.get("published_at") == today_str:
+                j["published_at"] = now_iso_sec
+
+    # 3. Normalización estricta de vigencia y límite superior de fecha de publicación (nunca futuro)
+    for j in all_jobs:
+        pub = (j.get("published_at") or "").strip()
+        if pub and pub[:10] > today_str:
+            j["published_at"] = today_str
+
+        exp = (j.get("expires_at") or "").strip()
         if exp:
-            # Normalizar si viene en formato DD/MM/AAAA
-            if '/' in exp:
-                parts = exp.split('/')
+            if "/" in exp:
+                parts = exp.split("/")
                 if len(parts) == 3:
                     try:
                         exp = f"{parts[2]}-{int(parts[1]):02d}-{int(parts[0]):02d}"
-                        j['expires_at'] = exp
+                        j["expires_at"] = exp
                     except Exception:
                         pass
-            if exp < today_str:
-                j['is_active'] = False
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", exp) and exp < today_str:
+                j["is_active"] = False
 
-    # 5. Deduplicación por hash de empleo
+    # 4. Deduplicación por hash de empleo
     unique_jobs = {}
     for j in all_jobs:
-        jid = j.get('id')
+        jid = j.get("id")
+        if not jid:
+            continue
         if jid not in unique_jobs:
             unique_jobs[jid] = j
         else:
-            # Si ya existía, mantener la versión activa
-            if j.get('is_active') and not unique_jobs[jid].get('is_active'):
+            if j.get("is_active") and not unique_jobs[jid].get("is_active"):
                 unique_jobs[jid] = j
 
-    # Ordenar: Vacantes destacadas en el TOP absoluto, luego regulares por fecha descendente
-    featured_list = [j for j in unique_jobs.values() if j.get('is_featured')]
-    regular_list = [j for j in unique_jobs.values() if not j.get('is_featured')]
-    featured_list.sort(key=lambda x: x.get('published_at', ''), reverse=True)
-    regular_list.sort(key=lambda x: x.get('published_at', ''), reverse=True)
-    final_jobs = featured_list + regular_list
+    # Ordenar estrictamente: Destacadas TOP > Vacantes reales recientes > Directorio
+    final_jobs = list(unique_jobs.values())
+    final_jobs.sort(
+        key=lambda x: (
+            1 if x.get("is_featured") else 0,
+            0 if x.get("is_directory") else 1,
+            x.get("published_at", "")
+        ),
+        reverse=True
+    )
 
-    print(f"\n[Resultado] Total extraídos: {len(all_jobs)} | Únicos deduplicados: {len(final_jobs)} (Destacadas TOP: {len(featured_list)})")
+    live_count = sum(1 for j in final_jobs if not j.get("is_directory") and j.get("is_active", True))
+    featured_count = sum(1 for j in final_jobs if j.get("is_featured"))
+    print(f"\n[Resultado] Total extraídos: {len(all_jobs)} | Únicos: {len(final_jobs)} | Vacantes reales en vivo: {live_count} | TOP: {featured_count}")
 
     # 5. Guardar en JSON público para la Web
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    json_path = os.path.join(base_dir, "web", "public", "data", "jobs.json")
-    save_to_json(final_jobs, json_path)
+    save_to_json(final_jobs, json_path, sync_stats=sync_stats)
 
     # 6. Generar Sitemap y Robots.txt para Google y Bing
     try:
@@ -166,9 +206,10 @@ def run_synchronization():
     # 7. Opcional: Sincronizar con Supabase si existen credenciales
     sync_to_supabase(final_jobs)
 
-    print(f"===========================================================")
-    print(f"  SINCRONIZACIÓN COMPLETADA CON ÉXITO")
-    print(f"===========================================================\n")
+    print("===========================================================")
+    print("  SINCRONIZACIÓN COMPLETADA CON ÉXITO")
+    print("===========================================================\n")
+
 
 if __name__ == '__main__':
     run_synchronization()

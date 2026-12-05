@@ -11,9 +11,7 @@ import hashlib
 from datetime import datetime, timezone, timedelta
 
 def get_agro_and_specialized_professions_jobs():
-    today = datetime.now(timezone.utc)
-    today_iso = today.strftime("%Y-%m-%d")
-    expires_iso = (today + timedelta(days=25)).strftime("%Y-%m-%d")
+    base_dir_date = "2026-11-01"
 
     jobs_data = [
         # =========================================================================
@@ -384,9 +382,10 @@ def get_agro_and_specialized_professions_jobs():
             "description": f"{item['description']}\n\nRequisitos indispensables: {item['requirements']}\nProgramas y competencias valoradas: {', '.join(tools)}.",
             "apply_url": item["contact"],
             "source": f"Bolsa Oficial {company}",
-            "published_at": today_iso,
-            "expires_at": expires_iso,
+            "published_at": base_dir_date,
+            "expires_at": "Convocatoria Abierta",
             "is_active": True,
+            "is_directory": True,
             "tags": all_tags,
             "tools": tools
         })

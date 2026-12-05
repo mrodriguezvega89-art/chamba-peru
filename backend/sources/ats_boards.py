@@ -54,6 +54,9 @@ def fetch_greenhouse_jobs():
                     if not is_match:
                         continue
 
+                    raw_pub = item.get('updated_at') or item.get('first_published') or ""
+                    pub_date = raw_pub[:10] if len(raw_pub) >= 10 else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
                     job_id = hashlib.sha256(f"gh_{board}_{item.get('id')}".encode()).hexdigest()[:16]
                     jobs.append({
                         "id": job_id,
@@ -66,9 +69,10 @@ def fetch_greenhouse_jobs():
                         "description": f"Vacante oficial en {comp_name} ({item.get('location', {}).get('name')}). Postulación directa a través del portal Greenhouse.",
                         "apply_url": item.get('absolute_url', ''),
                         "source": f"Greenhouse ({comp_name})",
-                        "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                        "published_at": pub_date,
                         "expires_at": "",
                         "is_active": True,
+                        "is_directory": False,
                         "tags": ["Tech", comp_name, "Greenhouse"]
                     })
         except Exception as e:
@@ -95,6 +99,9 @@ def fetch_lever_jobs():
                     if not is_match:
                         continue
 
+                    created_ms = p.get('createdAt')
+                    pub_date = datetime.fromtimestamp(created_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d") if created_ms else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
                     job_id = hashlib.sha256(f"lever_{board}_{p.get('id')}".encode()).hexdigest()[:16]
                     jobs.append({
                         "id": job_id,
@@ -107,9 +114,10 @@ def fetch_lever_jobs():
                         "description": clean_html(p.get('descriptionPlain', p.get('description', ''))),
                         "apply_url": p.get('hostedUrl', ''),
                         "source": f"Lever ({comp_name})",
-                        "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                        "published_at": pub_date,
                         "expires_at": "",
                         "is_active": True,
+                        "is_directory": False,
                         "tags": ["ATS", comp_name, commute]
                     })
         except Exception as e:
