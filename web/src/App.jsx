@@ -279,9 +279,46 @@ export default function App() {
     }
   });
 
-  // Formulario y datos de Publicar Vacante
+  // Formulario y datos de Publicar Vacante y Contacto Directo
+  const ADMIN_EMAIL = 'todoventasperu@outlook.com.pe';
   const [clientIp, setClientIp] = useState('Detectando...');
   const [copiedMail, setCopiedMail] = useState(false);
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactSuccess, setContactSuccess] = useState(false);
+  const [contactError, setContactError] = useState('');
+  const [contactForm, setContactForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    topic: 'Consulta general / Soporte',
+    message: ''
+  });
+
+  const copyAdminEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(ADMIN_EMAIL);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = ADMIN_EMAIL;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    }
+    setCopiedMail(true);
+    setTimeout(() => setCopiedMail(false), 2500);
+  };
+
+  const openContactModal = (defaultTopic = 'Consulta general / Soporte') => {
+    setContactSuccess(false);
+    setContactError('');
+    setContactForm((prev) => ({ ...prev, topic: defaultTopic }));
+    setShowContactModal(true);
+  };
+
   const [planType, setPlanType] = useState('GRATIS_15');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
@@ -860,16 +897,27 @@ export default function App() {
             >
               Buscar Empleo
             </button>
-            <a 
-              href="mailto:todoventasperu@outlook.com.pe?subject=Consulta%20o%20Soporte%20-%20Chamba%20Perú"
-              className="hover:text-white transition-colors"
+            <button
+              type="button"
+              onClick={() => openContactModal('Consulta general / Soporte')}
+              className="hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
             >
-              Contacto / Ayuda
-            </a>
+              <Mail className="w-3.5 h-3.5 text-blue-400" />
+              <span>Contacto / Ayuda</span>
+            </button>
           </nav>
 
-          {/* Acciones Derecha: Guardados y Publicar Oferta */}
-          <div className="flex items-center gap-2.5">
+          {/* Acciones Derecha: Contacto Móvil, Guardados y Publicar Oferta */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            {/* Botón Contacto Directo visible en móvil */}
+            <button
+              type="button"
+              onClick={() => openContactModal('Consulta general / Soporte')}
+              className="flex md:hidden items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:text-white transition-all cursor-pointer"
+              title="Contactar con Chamba Perú"
+            >
+              <Mail className="w-4 h-4 text-blue-400" />
+            </button>
             {/* Botón Guardados */}
             <button
               onClick={() => setOnlySaved(!onlySaved)}
@@ -2833,21 +2881,38 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
           
           {/* Bloque de Contacto y Soporte */}
           <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="space-y-1 text-center md:text-left">
+            <div className="space-y-1.5 text-center md:text-left">
               <span className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Centro de Soporte y Ayuda</span>
               <h4 className="text-base font-bold text-slate-900">¿Tienes dudas, necesitas ayuda o deseas contactarte con nosotros?</h4>
               <p className="text-xs text-slate-600 max-w-xl">
-                Escríbenos directamente a nuestro canal oficial para consultas sobre convocatorias, soporte técnico o publicación de vacantes destacadas en todo el país.
+                Escríbenos directamente desde el formulario web o a nuestro correo oficial <strong>{ADMIN_EMAIL}</strong> para consultas, reportes de vacantes o publicaciones destacadas.
               </p>
             </div>
 
-            <a
-              href="mailto:todoventasperu@outlook.com.pe?subject=Consulta%20o%20Soporte%20-%20Portal%20de%20Empleos%20Perú"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 shrink-0"
-            >
-              <Mail className="w-4 h-4" />
-              <span>Contactar: todoventasperu@outlook.com.pe</span>
-            </a>
+            <div className="flex flex-col sm:flex-row items-center gap-2.5 shrink-0 w-full md:w-auto justify-center">
+              <button
+                type="button"
+                onClick={() => openContactModal('Consulta general / Soporte')}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>Enviar Mensaje Directo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={copyAdminEmail}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl font-bold text-xs border transition-all cursor-pointer ${
+                  copiedMail
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+                title={`Copiar ${ADMIN_EMAIL}`}
+              >
+                {copiedMail ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-500" />}
+                <span>{copiedMail ? '¡Correo copiado!' : ADMIN_EMAIL}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200">
@@ -2859,9 +2924,13 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-medium text-slate-500">
-              <a href="mailto:todoventasperu@outlook.com.pe" className="text-blue-600 font-semibold hover:underline">
-                todoventasperu@outlook.com.pe
-              </a>
+              <button
+                type="button"
+                onClick={() => openContactModal('Consulta general / Soporte')}
+                className="text-blue-600 font-semibold hover:underline cursor-pointer"
+              >
+                {ADMIN_EMAIL}
+              </button>
               <span>•</span>
               <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-slate-900 underline cursor-pointer">
                 Política de Privacidad
@@ -2877,6 +2946,279 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
 
         </div>
       </footer>
+
+      {/* 5.1 Modal de Contacto Directo (vía Brevo hacia todoventasperu@outlook.com.pe) */}
+      {showContactModal && (() => {
+        const handleContactSubmit = async (e) => {
+          e.preventDefault();
+          const cName = contactForm.name.trim();
+          const cEmail = contactForm.email.trim();
+          const cMsg = contactForm.message.trim();
+          if (!cName || !cEmail || cMsg.length < 5) {
+            setContactError('Completa tu nombre, un correo válido y un mensaje (mínimo 5 caracteres).');
+            return;
+          }
+
+          setContactSubmitting(true);
+          setContactError('');
+
+          try {
+            const brevoRes = await fetch('/api/contact', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                name: cName,
+                email: cEmail,
+                phone: contactForm.phone.trim(),
+                topic: contactForm.topic,
+                message: cMsg,
+                clientIp
+              })
+            });
+
+            if (brevoRes.ok) {
+              setContactSuccess(true);
+              setContactSubmitting(false);
+              return;
+            }
+          } catch (err) {
+            console.warn('API /api/contact no disponible, intentando respaldo:', err);
+          }
+
+          try {
+            const res = await fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                _subject: `[Contacto Web Chamba Perú] ${contactForm.topic} - ${cName}`,
+                _replyto: cEmail,
+                _template: 'table',
+                Nombre: cName,
+                Correo: cEmail,
+                'Teléfono / WhatsApp': contactForm.phone.trim() || 'No especificado',
+                Motivo: contactForm.topic,
+                Mensaje: cMsg,
+                IP: clientIp
+              })
+            });
+            if (res.ok) {
+              setContactSuccess(true);
+            } else {
+              throw new Error('Error en respaldo');
+            }
+          } catch {
+            setContactError(`No se pudo completar el envío automático. Puedes copiar ${ADMIN_EMAIL} o usar "Abrir app de correo" abajo.`);
+          } finally {
+            setContactSubmitting(false);
+          }
+        };
+
+        const directMailtoHref = `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(`[Chamba Perú] ${contactForm.topic}`)}&body=${encodeURIComponent(`Hola equipo de Chamba Perú,\n\nNombre: ${contactForm.name}\nCorreo: ${contactForm.email}\nTeléfono: ${contactForm.phone || '-'}\n\n${contactForm.message}`)}`;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 relative my-8 space-y-4 max-h-[90vh] overflow-y-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowContactModal(false);
+                  setContactSuccess(false);
+                }}
+                className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              {contactSuccess ? (
+                <div className="text-center py-6 space-y-4">
+                  <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                    <CheckCircle2 className="w-9 h-9 stroke-[2.5]" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-xl font-black text-slate-900">¡Mensaje enviado con éxito!</h3>
+                    <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                      Tu consulta fue entregada directamente a <strong>{ADMIN_EMAIL}</strong>. Responderemos al correo <strong>{contactForm.email}</strong> a la brevedad.
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-700 text-left space-y-1.5">
+                    <p>• <strong>Motivo:</strong> {contactForm.topic}</p>
+                    <p>• <strong>Remitente:</strong> {contactForm.name} ({contactForm.email})</p>
+                    <p>• <strong>IP verificada:</strong> <code className="font-mono text-blue-700">{clientIp}</code></p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowContactModal(false);
+                      setContactSuccess(false);
+                      setContactForm({ name: '', email: '', phone: '', topic: 'Consulta general / Soporte', message: '' });
+                    }}
+                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer"
+                  >
+                    Cerrar y volver al portal
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleContactSubmit} className="space-y-4">
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
+                      <Mail className="w-3.5 h-3.5" />
+                      Contacto Oficial Chamba Perú
+                    </span>
+                    <h3 className="text-xl font-black text-slate-900">Escríbenos directamente</h3>
+                    <p className="text-xs text-slate-600">
+                      Tu mensaje llega directo a nuestra bandeja sin abrir programas externos.
+                    </p>
+                  </div>
+
+                  {/* Tarjeta rápida de correo oficial + botón Copiar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Correo oficial de administración</p>
+                      <p className="text-xs font-mono font-bold text-slate-800 truncate">{ADMIN_EMAIL}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={copyAdminEmail}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all shrink-0 cursor-pointer ${
+                        copiedMail
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {copiedMail ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedMail ? '¡Copiado!' : 'Copiar'}</span>
+                    </button>
+                  </div>
+
+                  {contactError && (
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{contactError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Tu Nombre Completo: <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej. María Fernanda López"
+                        value={contactForm.name}
+                        onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Tu Correo Electrónico: <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="Ej. maria@gmail.com"
+                        value={contactForm.email}
+                        onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Teléfono / WhatsApp (Opcional):
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="Ej. 987654321"
+                        value={contactForm.phone}
+                        onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Motivo de contacto:
+                      </label>
+                      <select
+                        value={contactForm.topic}
+                        onChange={(e) => setContactForm({ ...contactForm, topic: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                      >
+                        <option value="Consulta general / Soporte">Consulta general / Soporte</option>
+                        <option value="Publicar vacantes o planes TOP">Publicar vacantes o planes TOP</option>
+                        <option value="Reportar enlace caído o vacante vencida">Reportar enlace caído o vencido</option>
+                        <option value="Alianzas y publicidad">Alianzas y publicidad</option>
+                        <option value="Privacidad / Rectificación de datos">Privacidad / Datos personales</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Tu Mensaje: <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      rows="4"
+                      required
+                      minLength={5}
+                      placeholder="Cuéntanos en qué te podemos ayudar..."
+                      value={contactForm.message}
+                      onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                    />
+                  </div>
+
+                  <div className="pt-1 space-y-2">
+                    <button
+                      type="submit"
+                      disabled={contactSubmitting}
+                      className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-black text-sm shadow-md transition-all active:scale-95 cursor-pointer"
+                    >
+                      {contactSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Enviando a {ADMIN_EMAIL}...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-4 h-4" />
+                          <span>Enviar Mensaje Ahora</span>
+                        </>
+                      )}
+                    </button>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 px-1 pt-1">
+                      <span className="flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        Respuesta directa a tu correo
+                      </span>
+                      <a
+                        href={directMailtoHref}
+                        className="text-blue-600 hover:underline flex items-center gap-1"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Abrir en mi app de correo</span>
+                      </a>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 6. Modal Legal (Privacidad y Términos de Uso - Ley N° 29733 y AdSense) */}
       {legalModal && (

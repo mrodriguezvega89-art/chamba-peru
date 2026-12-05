@@ -1,6 +1,6 @@
 // Serverless Function para Vercel: Envío Automático de CVs por Servidor
 // Sin intermediarios en inglés, sin botones de activación para la empresa destino.
-import { sendViaBrevo } from './_brevo.js';
+import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
 
 export default async function handler(req, res) {
   // Configuración de CORS para permitir solicitudes desde el frontend
@@ -35,15 +35,18 @@ export default async function handler(req, res) {
       fileBase64
     } = req.body || {};
 
-    if (!name || !email || !jobTitle) {
-      return res.status(400).json({ error: 'Faltan campos obligatorios (nombre, correo o puesto).' });
+    const applicantEmail = extractEmail(email);
+    if (!name || !applicantEmail || !jobTitle) {
+      return res.status(400).json({ error: 'Faltan campos obligatorios (nombre, correo válido o puesto).' });
     }
 
-    const companyDestination = targetEmail || 'copinsa.ingenieros@gmail.com';
+    const companyDestination = extractEmail(targetEmail) || 'copinsa.ingenieros@gmail.com';
     const adminCopy = 'todoventasperu@outlook.com.pe';
 
     const cleanPhone = (phone || '').replace(/\D/g, '');
-    const waLink = cleanPhone ? `https://wa.me/51${cleanPhone}` : '';
+    const waLink = cleanPhone.length >= 9
+      ? `https://wa.me/${cleanPhone.startsWith('51') ? cleanPhone : '51' + cleanPhone}`
+      : '';
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -77,31 +80,31 @@ export default async function handler(req, res) {
           <div class="header">
             <span class="badge">Portal Oficial Chamba Perú</span>
             <h1>Nueva Postulación Recibida</h1>
-            <p>Puesto: <strong>${jobTitle}</strong> en <strong>${company}</strong></p>
+            <p>Puesto: <strong>${escapeHtml(jobTitle)}</strong> en <strong>${escapeHtml(company)}</strong></p>
           </div>
           
           <div class="body">
             <p class="lead">
-              Estimado equipo de selección de <strong>${company}</strong>,<br><br>
+              Estimado equipo de selección de <strong>${escapeHtml(company)}</strong>,<br><br>
               A través de nuestro portal de empleo <strong>Chamba Perú</strong> se ha registrado un nuevo candidato interesado en su convocatoria laboral. A continuación se presentan los detalles y datos de contacto directo:
             </p>
 
             <div class="table-box">
               <div class="row">
                 <span class="label">Puesto solicitado:</span>
-                <span class="value">${jobTitle}</span>
+                <span class="value">${escapeHtml(jobTitle)}</span>
               </div>
               <div class="row">
                 <span class="label">Nombre del Postulante:</span>
-                <span class="value">${name}</span>
+                <span class="value">${escapeHtml(name)}</span>
               </div>
               <div class="row">
                 <span class="label">Teléfono / WhatsApp:</span>
-                <span class="value">${phone || 'No especificado'}</span>
+                <span class="value">${escapeHtml(phone || 'No especificado')}</span>
               </div>
               <div class="row">
                 <span class="label">Correo Electrónico:</span>
-                <span class="value">${email}</span>
+                <span class="value">${escapeHtml(applicantEmail)}</span>
               </div>
               <div class="row">
                 <span class="label">Fecha y Hora de Envío:</span>
@@ -109,7 +112,7 @@ export default async function handler(req, res) {
               </div>
               <div class="row">
                 <span class="label">IP de Origen (Verificada):</span>
-                <span class="value">${clientIp || 'IP Dinámica Registrada'}</span>
+                <span class="value">${escapeHtml(clientIp || 'IP Dinámica Registrada')}</span>
               </div>
             </div>
 
@@ -118,16 +121,16 @@ export default async function handler(req, res) {
                 Mensaje de Presentación del Candidato:
               </div>
               <div class="msg-box">
-                "${message.replace(/\n/g, '<br>')}"
+                "${escapeHtml(message).replace(/\n/g, '<br>')}"
               </div>
             ` : ''}
 
             <div class="attachment-notice">
-              📎 <strong>Archivo Adjunto:</strong> El Currículum Vitae (${fileName || 'CV.pdf'}) está adjunto a este correo electrónico listo para su revisión y descarga.
+              📎 <strong>Archivo Adjunto:</strong> El Currículum Vitae (${escapeHtml(fileName || 'CV.pdf')}) está adjunto a este correo electrónico listo para su revisión y descarga.
             </div>
 
             <div class="actions">
-              <a href="mailto:${email}?subject=Contacto%20por%20Postulaci%C3%B3n%20a%20${encodeURIComponent(jobTitle)}" class="btn">
+              <a href="mailto:${encodeURIComponent(applicantEmail)}?subject=Contacto%20por%20Postulaci%C3%B3n%20a%20${encodeURIComponent(jobTitle)}" class="btn">
                 Responder al Postulante
               </a>
               ${waLink ? `
@@ -172,7 +175,7 @@ Este mensaje fue generado automaticamente a traves del Portal Chamba Peru (https
       toEmail: companyDestination,
       toName: company,
       bccEmail: adminCopy,
-      replyToEmail: email,
+      replyToEmail: applicantEmail,
       replyToName: name,
       subject: `[Chamba Peru] Postulacion con CV: ${jobTitle} - ${name} (${company})`,
       htmlContent,

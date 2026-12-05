@@ -1,4 +1,20 @@
 // Módulo compartido interno de Vercel (no expuesto como ruta) para envío vía Brevo
+
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function extractEmail(input) {
+  if (!input) return undefined;
+  const match = String(input).match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  return match ? match[0].toLowerCase() : undefined;
+}
+
 export async function sendViaBrevo({
   toEmail,
   toName,
@@ -20,45 +36,46 @@ export async function sendViaBrevo({
     return { ok: false, status: 500, data: { error: 'BREVO_API_KEY no configurada' } };
   }
 
+  const cleanTo = extractEmail(toEmail);
+  if (!cleanTo) {
+    return { ok: false, status: 400, data: { error: 'Correo de destino inválido' } };
+  }
+
+  const senderEmail = extractEmail(process.env.SENDER_EMAIL) || 'chambaperu.notificaciones@gmail.com';
   const payload = {
     sender: {
-      name: 'Chamba Peru Postulaciones',
-      email: process.env.SENDER_EMAIL || 'chambaperu.notificaciones@gmail.com'
+      name: 'Chamba Peru',
+      email: senderEmail
     },
-    to: [{ email: toEmail, name: toName || toEmail }],
+    to: [{ email: cleanTo, name: toName || cleanTo }],
     subject,
     htmlContent,
     textContent
   };
 
-  if (bccEmail) {
-    payload.bcc = [{ email: bccEmail, name: 'Chamba Peru Admin' }];
+  const cleanBcc = extractEmail(bccEmail);
+  if (cleanBcc) {
+    payload.bcc = [{ email: cleanBcc, name: 'Chamba Peru Admin' }];
   }
-  if (replyToEmail) {
-    payload.replyTo = { email: replyToEmail, name: replyToName || replyToEmail };
+
+  const cleanReplyTo = extractEmail(replyToEmail);
+  if (cleanReplyTo) {
+    payload.replyTo = { email: cleanReplyTo, name: replyToName || cleanReplyTo };
   }
+
   if (attachment && attachment.content) {
     payload.attachment = [{ name: attachment.name || 'Curriculum_Vitae.pdf', content: attachment.content }];
   }
 
-  const dispatch = async (bodyObj) => {
-    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'api-key': brevoApiKey
-      },
-      body: JSON.stringify(bodyObj)
-    });
-    const json = await resp.json().catch(() => ({}));
-    return { ok: resp.ok, status: resp.status, data: json };
-  };
-
-  let result = await dispatch(payload);
-  if (!result.ok && JSON.stringify(result.data).toLowerCase().match(/sender|unverified/)) {
-    payload.sender.email = 'mrodriguezvega89@gmail.com';
-    result = await dispatch(payload);
-  }
-  return result;
+  const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'api-key': brevoApiKey
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => ({}));
+  return { ok: resp.ok, status: resp.status, data };
 }
