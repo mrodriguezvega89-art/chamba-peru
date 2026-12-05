@@ -349,55 +349,76 @@ export default function App() {
     date: ''
   });
 
-  // Métricas discretas del portal (Visitas reales y clics en vacantes)
-  const [metrics, setMetrics] = useState(() => {
-    try {
-      const saved = localStorage.getItem('chamba_metrics_v2');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.visits === 'number' && typeof parsed.clicks === 'number') {
-          return parsed;
-        }
-      }
-    } catch (e) {
-      // Fallback a base por defecto
-    }
-    return { visits: 3842, clicks: 1294 };
-  });
+  // Métricas globales reales del portal (Visitas y clics reales en servidor vía /api/metrics)
+  const [metrics, setMetrics] = useState({ visits: null, clicks: null });
 
-  // Incrementar visitas al entrar/cargar el portal
+  // Registrar visita real (1 vez por sesión) o consultar contadores globales vigentes
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('chamba_metrics_v2');
-      let current = { visits: 3842, clicks: 1294 };
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.visits === 'number' && typeof parsed.clicks === 'number') {
-          current = parsed;
+    let active = true;
+    const loadMetrics = async () => {
+      try {
+        try { localStorage.removeItem('chamba_metrics_v2'); } catch {}
+        let alreadyCounted = false;
+        try {
+          alreadyCounted = sessionStorage.getItem('chamba_session_visit_v1') === '1';
+        } catch {}
+
+        const res = alreadyCounted
+          ? await fetch('/api/metrics', { cache: 'no-store' })
+          : await fetch('/api/metrics', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ type: 'visit' })
+            });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.ok && active) {
+            setMetrics({
+              visits: typeof data.visits === 'number' ? data.visits : 0,
+              clicks: typeof data.clicks === 'number' ? data.clicks : 0
+            });
+            if (!alreadyCounted) {
+              try { sessionStorage.setItem('chamba_session_visit_v1', '1'); } catch {}
+            }
+          }
         }
+      } catch (e) {
+        console.warn('Métricas globales no disponibles temporalmente:', e);
       }
-      const updated = {
-        visits: current.visits + 1,
-        clicks: current.clicks
-      };
-      localStorage.setItem('chamba_metrics_v2', JSON.stringify(updated));
-      setMetrics(updated);
-    } catch (e) {
-      console.warn('Métricas locales:', e);
-    }
+    };
+    loadMetrics();
+    return () => { active = false; };
   }, []);
 
-  const trackJobClick = () => {
-    setMetrics((prev) => {
-      const updated = {
-        visits: prev.visits,
-        clicks: prev.clicks + 1
-      };
+  const trackJobClick = async (jobId = '') => {
+    const key = String(jobId || '').trim();
+    if (key) {
       try {
-        localStorage.setItem('chamba_metrics_v2', JSON.stringify(updated));
-      } catch (e) {}
-      return updated;
-    });
+        const stored = JSON.parse(sessionStorage.getItem('chamba_session_clicks_v1') || '[]');
+        if (Array.isArray(stored) && stored.includes(key)) return;
+        const next = [...(Array.isArray(stored) ? stored : []), key].slice(-200);
+        sessionStorage.setItem('chamba_session_clicks_v1', JSON.stringify(next));
+      } catch {}
+    }
+
+    try {
+      const res = await fetch('/api/metrics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'click' }),
+        keepalive: true
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ok) {
+          setMetrics({
+            visits: typeof data.visits === 'number' ? data.visits : 0,
+            clicks: typeof data.clicks === 'number' ? data.clicks : 0
+          });
+        }
+      }
+    } catch {}
   };
 
   const handleOpenJob = async (job) => {
@@ -405,7 +426,7 @@ export default function App() {
     setApplySuccess(false);
     setApplyError('');
     setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
-    trackJobClick();
+    trackJobClick(job?.id || job?.title);
 
     const url = job.apply_url || '';
     const canEnrich =
@@ -1237,14 +1258,14 @@ export default function App() {
               {filteredJobs.length} {filteredJobs.length === 1 ? 'vacante' : 'vacantes'}
             </h2>
 
-            {/* Contador discreto y elegante de Visitas y Clics */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Visitas registradas en Chamba Perú">
+            {/* Contador real y global de Visitas y Clics */}
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Visitas reales globales acumuladas en Chamba Perú">
               <Eye className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span><strong>{metrics.visits.toLocaleString('es-PE')}</strong> visitas</span>
+              <span><strong>{metrics.visits !== null ? metrics.visits.toLocaleString('es-PE') : '—'}</strong> visitas</span>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Postulaciones y clics en vacantes">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Clics reales globales en vacantes">
               <MousePointerClick className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span><strong>{metrics.clicks.toLocaleString('es-PE')}</strong> clics en vacantes</span>
+              <span><strong>{metrics.clicks !== null ? metrics.clicks.toLocaleString('es-PE') : '—'}</strong> clics en vacantes</span>
             </div>
             {includePublicSector ? (
               <button
@@ -2958,7 +2979,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                       href={selectedJob.apply_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={trackJobClick}
+                      onClick={() => trackJobClick(selectedJob.id || selectedJob.title)}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-lg shadow-blue-600/30 transition-all active:scale-95"
                     >
                       <span>Ir a Postular en la Web Oficial</span>
