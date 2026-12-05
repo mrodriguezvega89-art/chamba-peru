@@ -45,6 +45,7 @@ def get_jobicy_latam_jobs():
                     "published_at": item.get('pubDate', datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10],
                     "expires_at": "",
                     "is_active": True,
+                    "sector": "Tecnología y Telco",
                     "tags": ["Remoto", "LATAM", item.get('jobIndustry', ['Tech'])[0] if isinstance(item.get('jobIndustry'), list) and item.get('jobIndustry') else "General"]
                 })
         print(f"[remote_apis] Jobicy: {len(jobs)} ofertas obtenidas.")
@@ -83,6 +84,7 @@ def get_remotive_jobs():
                     "published_at": item.get('publication_date', datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10],
                     "expires_at": "",
                     "is_active": True,
+                    "sector": "Tecnología y Telco",
                     "tags": ["Remoto", item.get('category', 'Tecnología')]
                 })
         print(f"[remote_apis] Remotive: {len(jobs)} ofertas obtenidas.")

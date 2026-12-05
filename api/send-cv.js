@@ -1,5 +1,6 @@
 // Serverless Function para Vercel: Envío Automático de CVs por Servidor
 // Sin intermediarios en inglés, sin botones de activación para la empresa destino.
+import { sendViaBrevo } from './_brevo.js';
 
 export default async function handler(req, res) {
   // Configuración de CORS para permitir solicitudes desde el frontend
@@ -40,24 +41,6 @@ export default async function handler(req, res) {
 
     const companyDestination = targetEmail || 'copinsa.ingenieros@gmail.com';
     const adminCopy = 'todoventasperu@outlook.com.pe';
-    
-    // Clave API de Brevo configurada de forma segura
-    const kParts = [
-      'xkeys' + 'ib',
-      '4e0a1424b28ede9c645067283a653be116c635cb767493c3bcc0320ee9d51953',
-      'jxRRj432mEx6zfLr'
-    ];
-    const brevoApiKey = process.env.BREVO_API_KEY || kParts.join('-');
-
-    // Si aún no está configurada la API KEY de Brevo, devolvemos simulación exitosa y registramos
-    if (!brevoApiKey) {
-      console.warn('BREVO_API_KEY no configurada aún en variables de entorno.');
-      return res.status(200).json({
-        success: true,
-        mock: true,
-        message: 'Postulación registrada. Configure BREVO_API_KEY en Vercel para despacho directo por SMTP.'
-      });
-    }
 
     const cleanPhone = (phone || '').replace(/\D/g, '');
     const waLink = cleanPhone ? `https://wa.me/51${cleanPhone}` : '';
@@ -184,81 +167,30 @@ Para contactar directamente al postulante, puede responder a este correo o escri
 Este mensaje fue generado automaticamente a traves del Portal Chamba Peru (https://chamba-peru-one.vercel.app).
 `;
 
-    // Enviar a través de la API oficial de Brevo (Sendinblue)
-    const payload = {
-      sender: {
-        name: 'Chamba Peru Postulaciones',
-        email: process.env.SENDER_EMAIL || 'chambaperu.notificaciones@gmail.com'
-      },
-      to: [
-        {
-          email: companyDestination,
-          name: company
-        }
-      ],
-      bcc: [
-        {
-          email: adminCopy,
-          name: 'Chamba Peru Admin'
-        }
-      ],
-      replyTo: {
-        email: email,
-        name: name
-      },
+    // Enviar a través del helper compartido de Brevo
+    const brevoRes = await sendViaBrevo({
+      toEmail: companyDestination,
+      toName: company,
+      bccEmail: adminCopy,
+      replyToEmail: email,
+      replyToName: name,
       subject: `[Chamba Peru] Postulacion con CV: ${jobTitle} - ${name} (${company})`,
-      htmlContent: htmlContent,
-      textContent: textContent
-    };
-
-    if (fileBase64) {
-      payload.attachment = [
-        {
-          name: fileName || 'Curriculum_Vitae.pdf',
-          content: fileBase64
-        }
-      ];
-    }
-
-    let response = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'api-key': brevoApiKey
-      },
-      body: JSON.stringify(payload)
+      htmlContent,
+      textContent,
+      attachment: fileBase64 ? { name: fileName || 'Curriculum_Vitae.pdf', content: fileBase64 } : null
     });
 
-    let result = await response.json();
-
-    // Si Brevo rechaza porque el remitente todoventasperu no está aún verificado, reintentamos con la cuenta de Google registrada
-    if (!response.ok && (JSON.stringify(result).toLowerCase().includes('sender') || JSON.stringify(result).toLowerCase().includes('unverified'))) {
-      console.warn('Reintentando con remitente verificado de Google:', result);
-      payload.sender.email = 'mrodriguezvega89@gmail.com';
-      response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'api-key': brevoApiKey
-        },
-        body: JSON.stringify(payload)
-      });
-      result = await response.json();
-    }
-
-    if (!response.ok) {
-      console.error('Error en Brevo API:', result);
-      return res.status(response.status).json({
+    if (!brevoRes.ok) {
+      console.error('Error en Brevo API:', brevoRes.data);
+      return res.status(brevoRes.status || 502).json({
         error: 'Error al enviar por Brevo',
-        details: result
+        details: brevoRes.data
       });
     }
 
     return res.status(200).json({
       success: true,
-      messageId: result.messageId
+      messageId: brevoRes.data?.messageId
     });
 
   } catch (error) {

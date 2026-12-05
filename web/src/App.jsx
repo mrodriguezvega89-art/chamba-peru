@@ -257,6 +257,8 @@ export default function App() {
 
   // Estado para Modal de Detalle de Empleo y Postulación Directa con CV
   const [selectedJob, setSelectedJob] = useState(null);
+  const [jobDetailLoading, setJobDetailLoading] = useState(false);
+  const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const [applyForm, setApplyForm] = useState({
     name: '',
     phone: '',
@@ -352,12 +354,52 @@ export default function App() {
     });
   };
 
-  const handleOpenJob = (job) => {
+  const handleOpenJob = async (job) => {
     setSelectedJob(job);
     setApplySuccess(false);
     setApplyError('');
     setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
     trackJobClick();
+
+    const url = job.apply_url || '';
+    const canEnrich =
+      url.includes('pe.computrabajo.com/') ||
+      url.includes('mtpe-candidatos.empleosperu.gob.pe/') ||
+      url.includes('aenza.hiringroom.com/');
+    const needsEnrich =
+      !job.description ||
+      job.description.length < 320 ||
+      job.description.startsWith('Vacante verificada') ||
+      job.description.startsWith('Vacante reciente') ||
+      job.description.startsWith('Convocatoria laboral formal') ||
+      job.description.startsWith('Vacante activa oficial');
+
+    if (canEnrich && needsEnrich && !job._detailLoaded) {
+      setJobDetailLoading(true);
+      try {
+        const res = await fetch(`/api/job-detail?url=${encodeURIComponent(url)}`);
+        if (res.ok) {
+          const detail = await res.json();
+          const enriched = {
+            ...job,
+            _detailLoaded: true,
+            description: detail.description && detail.description.length > (job.description || '').length
+              ? detail.description
+              : job.description,
+            highlights: Array.isArray(detail.highlights) && detail.highlights.length > 0
+              ? detail.highlights
+              : job.highlights,
+            expires_at: detail.expires_at || job.expires_at
+          };
+          setSelectedJob((curr) => (curr && curr.id === job.id ? enriched : curr));
+          setJobs((prev) => prev.map((item) => (item.id === job.id ? enriched : item)));
+        }
+      } catch (err) {
+        console.warn('Detalle extendido no disponible:', err);
+      } finally {
+        setJobDetailLoading(false);
+      }
+    }
   };
 
   // Paginación progresiva para velocidad instantánea con 1,700+ empleos
@@ -375,22 +417,21 @@ export default function App() {
 
   const [copiedId, setCopiedId] = useState(null);
 
-  // Sectores disponibles para filtros
+  // Sectores disponibles para filtros (alineados con fuentes reales activas)
   const sectorList = [
     { id: 'ALL', label: 'Todas las Ofertas', icon: '✨' },
     { id: 'Sector Público', label: 'Sector Público (Estado)', icon: '🏛️' },
-    { id: 'Legal y Sector Público', label: 'Abogados (CAL)', icon: '⚖️' },
-    { id: 'Salud y Medicina', label: 'Médicos (CMP)', icon: '🩺' },
-    { id: 'Educación y Universidad', label: 'Universidades Top', icon: '🎓' },
-    { id: 'Ingeniería y Construcción', label: 'Ingeniería (CIP Lima)', icon: '👷' },
-    { id: 'Construcción y Maquinaria', label: 'Constructoras e Inmobiliarias', icon: '🏗️' },
-    { id: 'Banca y Finanzas', label: 'Banca y Finanzas', icon: '🏦' },
-    { id: 'Retail y Tiendas', label: 'Retail y Supermercados', icon: '🛒' },
-    { id: 'Consumo Masivo', label: 'Consumo Masivo', icon: '🏭' },
+    { id: 'Empresas Privadas Perú', label: 'Empresas Privadas Perú', icon: '🏢' },
+    { id: 'Ingeniería y Construcción', label: 'Ingeniería y Construcción', icon: '👷' },
+    { id: 'Logística y Transporte', label: 'Logística y Transporte', icon: '🚚' },
+    { id: 'Retail y Tiendas', label: 'Retail y Ventas', icon: '🛒' },
+    { id: 'Banca y Finanzas', label: 'Banca y Contabilidad', icon: '🏦' },
+    { id: 'Tecnología y Telco', label: 'Tecnología y Remoto', icon: '💻' },
+    { id: 'Empleo Formal MTPE', label: 'Empleos Perú (MTPE)', icon: '🇵🇪' },
+    { id: 'Salud y Medicina', label: 'Salud y Farmacia', icon: '🩺' },
     { id: 'Minería y Energía', label: 'Minería y Energía', icon: '⛏️' },
-    { id: 'Tecnología y Telco', label: 'Tecnología y Telco', icon: '💻' },
-    { id: 'Restaurantes', label: 'Starbucks / Delosi', icon: '☕' },
-    { id: 'Salud y Logística', label: 'Salud y Logística', icon: '🏥' },
+    { id: 'Legal y Sector Público', label: 'Abogados (CAL / Legal)', icon: '⚖️' },
+    { id: 'Restaurantes', label: 'Gastronomía y Cocina', icon: '🍽️' },
     { id: 'Agroindustria', label: 'Agroindustria', icon: '🌱' },
   ];
 
@@ -1677,19 +1718,19 @@ export default function App() {
 
             <div className="space-y-2">
               <h3 className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
-                💼 Bolsas de Colegios Profesionales
+                💼 Bolsas Oficiales y Colegios Profesionales
               </h3>
               <p className="leading-relaxed">
-                Monitoreamos las publicaciones oficiales del <strong>Colegio de Ingenieros del Perú (CIP Lima)</strong> con descarga directa de bases en PDF, el Portal del Empleador del <strong>Colegio Médico del Perú (CMP)</strong> y la bolsa de trabajo del <strong>Colegio de Abogados de Lima (CAL)</strong>.
+                Monitoreamos las vacantes formales del <strong>Ministerio de Trabajo (MTPE - Empleos Perú)</strong>, las convocatorias del <strong>Colegio de Ingenieros del Perú (CIP Lima)</strong> con bases en PDF y la bolsa de trabajo del <strong>Colegio de Abogados de Lima (CAL)</strong>.
               </p>
             </div>
 
             <div className="space-y-2">
               <h3 className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
-                🏢 Empresas Privadas y Sistemas ATS
+                🏢 Sector Privado Real en Vivo
               </h3>
               <p className="leading-relaxed">
-                Conectamos directamente con los sistemas de selección (ATS) de los principales grupos empresariales: BCP, BBVA, Interbank, Falabella, Ripley, Alicorp, Backus, Delosi (Starbucks, KFC), Cosapi, Besco y más de 50 constructoras e inmobiliarias del Perú.
+                Cada aviso enlaza directamente a la oferta real vigente en <strong>Computrabajo Perú</strong>, portales corporativos directos (como <strong>Aenza HiringRoom</strong> y <strong>TYPSA</strong>) y plataformas tecnológicas remotas abiertas a Perú y Latinoamérica.
               </p>
             </div>
 
@@ -1754,6 +1795,34 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
             "IP Remitente Verificada (Inalterable)": clientIp,
             "Fecha de Envío": new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' })
           };
+
+          try {
+            // 1. Intentar envío inmediato vía API propia Brevo (/api/publish-job)
+            const brevoRes = await fetch('/api/publish-job', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                company: pubForm.company.trim(),
+                title: pubForm.title.trim(),
+                contact: pubForm.contact.trim(),
+                description: pubForm.description.trim(),
+                requirements: pubForm.requirements.trim(),
+                date: pubForm.date.trim(),
+                planType,
+                clientIp
+              })
+            });
+
+            if (brevoRes.ok) {
+              setSubmitSuccess(true);
+              return;
+            }
+          } catch (brevoErr) {
+            console.warn('API /api/publish-job no disponible, usando respaldo:', brevoErr);
+          }
 
           try {
             const res = await fetch("https://formsubmit.co/ajax/todoventasperu@outlook.com.pe", {
@@ -2108,8 +2177,8 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
             return;
           }
 
-          if (applyForm.file.size > 15 * 1024 * 1024) {
-            setApplyError('El archivo del CV supera el límite de 15 MB. Por favor adjunta un archivo en PDF o Word más liviano.');
+          if (applyForm.file.size > 3 * 1024 * 1024) {
+            setApplyError('El archivo del CV supera el límite de 3 MB. Por favor adjunta un PDF o Word más liviano.');
             return;
           }
 
@@ -2328,6 +2397,21 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                     <p className="whitespace-pre-line text-slate-700">
                       {selectedJob.responsibilities || selectedJob.description?.split('Requisitos:')[0] || selectedJob.description}
                     </p>
+                    {jobDetailLoading && (
+                      <div className="flex items-center gap-2 text-xs text-blue-600 font-semibold pt-2 border-t border-slate-200/70">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Cargando funciones y requisitos completos del aviso oficial...</span>
+                      </div>
+                    )}
+                    {Array.isArray(selectedJob.highlights) && selectedJob.highlights.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200/70">
+                        {selectedJob.highlights.map((h) => (
+                          <span key={h} className="text-[11px] font-semibold bg-white text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200">
+                            {h}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -2616,7 +2700,7 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                               <p className="text-xs font-bold text-slate-800">
                                 Haz clic aquí o arrastra tu CV en PDF o Word
                               </p>
-                              <p className="text-[11px] text-slate-500">Formatos admitidos: .pdf, .docx, .doc (hasta 15 MB)</p>
+                              <p className="text-[11px] text-slate-500">Formatos admitidos: .pdf, .docx, .doc (hasta 3 MB)</p>
                             </div>
                           )}
                         </div>
@@ -2770,23 +2854,81 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
             <div className="space-y-1 text-center md:text-left">
               <p className="font-bold text-slate-800">Portal de Empleos Perú (Chamba Perú) — Vacantes Laborales Oficiales</p>
               <p className="text-[11px] text-slate-500 max-w-xl">
-                Buscador independiente de vacantes de trabajo y convocatorias del Estado en los 25 departamentos de Perú (Ley N° 27806) y portales corporativos de las 100 empresas líderes.
+                Buscador independiente de vacantes reales en Perú: MTPE Empleos Perú, sector privado, colegios profesionales y convocatorias del Estado en los 25 departamentos (Ley N° 27806).
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-slate-500">
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-medium text-slate-500">
               <a href="mailto:todoventasperu@outlook.com.pe" className="text-blue-600 font-semibold hover:underline">
                 todoventasperu@outlook.com.pe
               </a>
               <span>•</span>
-              <span>Actualización cada 6h (6am, 12pm, 6pm, 12am)</span>
+              <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-slate-900 underline cursor-pointer">
+                Política de Privacidad
+              </button>
               <span>•</span>
-              <span>Perú 2026</span>
+              <button type="button" onClick={() => setLegalModal('terms')} className="hover:text-slate-900 underline cursor-pointer">
+                Términos de Uso
+              </button>
+              <span>•</span>
+              <span>Sincronización cada 4h y en vivo</span>
             </div>
           </div>
 
         </div>
       </footer>
+
+      {/* 6. Modal Legal (Privacidad y Términos de Uso - Ley N° 29733 y AdSense) */}
+      {legalModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 relative space-y-4 max-h-[85vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setLegalModal(null)}
+              className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 rounded-full cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <h3 className="text-lg font-black text-slate-900">
+              {legalModal === 'privacy' ? 'Política de Privacidad y Protección de Datos' : 'Términos de Uso de Chamba Perú'}
+            </h3>
+            {legalModal === 'privacy' ? (
+              <div className="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p>
+                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Chamba Perú informa que no vende ni comercializa datos personales de los postulantes.
+                </p>
+                <p>
+                  Cuando utilizas el formulario de postulación directa con CV en una vacante destacada, tus datos (nombre, teléfono, correo y archivo adjunto) se remiten únicamente al empleador responsable de esa convocatoria y al buzón de auditoría administrativa (<code>todoventasperu@outlook.com.pe</code>).
+                </p>
+                <p>
+                  Las preferencias locales (vacantes guardadas, historial de postulación y conteo de sesiones) se almacenan localmente en tu navegador mediante <code>localStorage</code>. Para solicitar eliminación o rectificación de cualquier dato enviado, escribe a <strong>todoventasperu@outlook.com.pe</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p>
+                  <strong>Chamba Perú</strong> es un buscador informativo independiente y 100% gratuito para postulantes. Nunca cobramos dinero a candidatos por postular ni por participar en procesos de selección.
+                </p>
+                <p>
+                  Las ofertas externas enlazan directamente al portal oficial del empleador o entidad convocante (MTPE Empleos Perú, SERVIR, portales estatales, colegios profesionales y bolsas públicas), quienes son exclusivos responsables de sus procesos de evaluación y contratación.
+                </p>
+                <p>
+                  Las empresas que solicitan destacar vacantes son responsables de la veracidad de las condiciones salariales y requisitos declarados conforme a la normativa laboral peruana vigente.
+                </p>
+              </div>
+            )}
+            <div className="pt-2 text-right">
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

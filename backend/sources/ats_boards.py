@@ -75,6 +75,7 @@ def fetch_greenhouse_jobs():
                         "expires_at": "",
                         "is_active": True,
                         "is_directory": False,
+                        "sector": "Tecnología y Telco",
                         "tags": ["Tech", comp_name, "Greenhouse"]
                     })
         except Exception as e:
@@ -120,6 +121,7 @@ def fetch_lever_jobs():
                         "expires_at": "",
                         "is_active": True,
                         "is_directory": False,
+                        "sector": "Tecnología y Telco",
                         "tags": ["ATS", comp_name, commute]
                     })
         except Exception as e:

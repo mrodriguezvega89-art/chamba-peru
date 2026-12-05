@@ -131,7 +131,7 @@ def infer_sector(title, company):
     if any(k in t for k in ['médic', 'enfermer', 'farmac', 'salud', 'clínic', 'tecnólogo']):
         return "Salud y Medicina"
     if any(k in t for k in ['almac', 'logíst', 'logistic', 'chofer', 'repartidor', 'conductor', 'distribu']):
-        return "Salud y Logística"
+        return "Logística y Transporte"
     if any(k in t for k in ['agro', 'riego', 'fundo']):
         return "Agroindustria"
     if any(k in t for k in ['abogad', 'legal', 'derecho']):
