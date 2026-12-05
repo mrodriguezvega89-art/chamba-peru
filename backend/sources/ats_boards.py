@@ -48,10 +48,12 @@ def fetch_greenhouse_jobs():
                 for item in data.get('jobs', []):
                     loc_name = (item.get('location', {}).get('name') or '').lower()
                     title = item.get('title', '')
-                    
-                    # Filtrar empleos relevantes para Perú / LATAM / Remoto
-                    is_match = any(k in loc_name for k in ['peru', 'perú', 'lima', 'latam', 'latin', 'remote', 'americas', 'global'])
-                    if not is_match:
+
+                    # Filtrar empleos realmente elegibles para Perú / LATAM o Remoto global sin bloqueo de país
+                    foreign_locked = ['canada', 'united states', 'us only', 'usa', 'united kingdom', 'uk', 'germany', 'poland', 'singapore', 'india', 'australia', 'ireland', 'france', 'spain', 'netherlands', 'japan', 'china', 'brazil', 'mexico', 'colombia', 'chile', 'argentina', 'emea', 'apac', 'europe']
+                    is_peru_or_latam = any(k in loc_name for k in ['peru', 'perú', 'lima', 'latam', 'latin america', 'south america', 'americas', 'worldwide', 'anywhere', 'global'])
+                    is_pure_remote = ('remote' in loc_name) and not any(f in loc_name for f in foreign_locked)
+                    if not (is_peru_or_latam or is_pure_remote):
                         continue
 
                     raw_pub = item.get('updated_at') or item.get('first_published') or ""

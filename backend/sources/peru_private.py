@@ -171,92 +171,12 @@ def get_cip_lima_jobs():
     return jobs
 
 # -------------------------------------------------------------
-# 2. GRUPO DELOSI (Starbucks, KFC, Burger King, Pizza Hut, Chili's, etc.)
-# -------------------------------------------------------------
-DELOSI_BRANDS = [
-    {
-        "brand": "Starbucks Perú",
-        "url": "https://www.trabajaconnosotros.com.pe/Starbucks/Principal.aspx",
-        "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/d/d3/Starbucks_Corporation_Logo_2011.svg/1200px-Starbucks_Corporation_Logo_2011.svg.png",
-        "roles": [
-            ("Barista / Miembro de Equipo (Part-Time / Full-Time)", "Atención al cliente, preparación de bebidas de café artesanales, caja y mantenimiento del estándar Starbucks. Oportunidad de línea de carrera y flexibilidad de horarios para estudiantes."),
-            ("Supervisor de Tienda / Shift Supervisor", "Liderazgo de turnos, gestión de inventarios, motivación del equipo de baristas y supervisión de la experiencia del cliente."),
-            ("Gerente de Tienda / Store Manager", "Administración integral de la tienda Starbucks, cumplimiento de metas de venta, gestión de personas y auditorías operativas.")
-        ]
-    },
-    {
-        "brand": "KFC Perú (Delosi)",
-        "url": "https://www.trabajaconnosotros.com.pe/KFC/Principal.aspx",
-        "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/b/bf/KFC_logo.svg/1200px-KFC_logo.svg.png",
-        "roles": [
-            ("Miembro de Equipo (Servicio y Cocina)", "Atención en mostrador y preparación de alimentos con altos estándares de calidad e inocuidad alimentaria."),
-            ("Asistente de Gerencia de Restaurante", "Supervisión de operaciones de turno, control de mermas y auditorías de seguridad alimentaria.")
-        ]
-    },
-    {
-        "brand": "Pizza Hut Perú (Delosi)",
-        "url": "https://www.trabajaconnosotros.com.pe/PizzaHut/Principal.aspx",
-        "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/d/d2/Pizza_Hut_logo.svg/1200px-Pizza_Hut_logo.svg.png",
-        "roles": [
-            ("Colaborador de Tienda (Cocina y Salón)", "Preparación de pizzas, ensaladas y postres, atención al comensal y servicio en salón."),
-            ("Repartidor Delivery / Motorizado", "Entrega puntual y segura de pedidos a domicilio en Lima y principales ciudades de Perú.")
-        ]
-    },
-    {
-        "brand": "Burger King Perú (Delosi)",
-        "url": "https://www.trabajaconnosotros.com.pe/BurgerKing/Principal.aspx",
-        "logo": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Burger_King_logo_%281999%29.svg/1200px-Burger_King_logo_%281999%29.svg.png",
-        "roles": [
-            ("Miembro de Equipo BK", "Atención en caja, preparación en parrilla y empaque de órdenes en tiendas de centros comerciales y calle.")
-        ]
-    },
-    {
-        "brand": "Chili's Grill & Bar Perú",
-        "url": "https://www.trabajaconnosotros.com.pe/Chilis/Principal.aspx",
-        "logo": "https://upload.wikimedia.org/wikipedia/en/thumb/a/a2/Chili%27s_logo.svg/1200px-Chili%27s_logo.svg.png",
-        "roles": [
-            ("Mozo / Azafata / Bartender", "Servicio en salón, recomendación de carta de cócteles y platos Tex-Mex, proactividad y trabajo en equipo.")
-        ]
-    }
-]
-
-def get_delosi_jobs():
-    jobs = []
-    for brand_info in DELOSI_BRANDS:
-        brand_name = brand_info["brand"]
-        apply_url = brand_info["url"]
-        logo = brand_info["logo"]
-
-        for title, desc in brand_info["roles"]:
-            job_id = hashlib.sha256(f"delosi_{brand_name}_{title}".encode()).hexdigest()[:16]
-            jobs.append({
-                "id": job_id,
-                "title": title,
-                "company": brand_name,
-                "company_logo": logo,
-                "location": "Lima y Provincias (Presencial)",
-                "salary": "S/. 1,025 - S/. 2,800 + Beneficios de Ley (Planilla)",
-                "contract_type": "Planilla Delosi / Part-Time y Full-Time",
-                "description": desc,
-                "apply_url": apply_url,
-                "source": "Trabaja con Nosotros (Portal Delosi)",
-                "published_at": "2026-11-01",
-                "expires_at": "Convocatoria Continua",
-                "is_active": True,
-                "is_directory": True,
-                "tags": [brand_name.split()[0], "Restaurantes", "Planilla", "Lima", "Estudiantes"]
-            })
-    print(f"[peru_private] Grupo Delosi: {len(jobs)} vacantes corporativas generadas.")
-    return jobs
-
-# -------------------------------------------------------------
-# 3. TYPSA (Portal de Empleo Corporativo - API Oficial)
+# 2. TYPSA (Portal de Empleo Corporativo - API Oficial)
 # -------------------------------------------------------------
 def get_typsa_jobs():
     jobs = []
     url = "https://typsa.net/anunciosempleo/api/v1/data/query"
     payload = 'body={"documentname":"AnunciosOfertasPorArea", "filter":"generico=0"}'.encode('utf-8')
-    headers = {'Content-Type': 'application/json'}
 
     try:
         req = urllib.request.Request(url, data=payload, headers={'User-Agent': USER_AGENT, 'Content-Type': 'application/json'}, method="POST")
@@ -269,10 +189,11 @@ def get_typsa_jobs():
                 iden = item.get('iden')
                 id_pais = str(item.get('idPais', ''))
 
-                # Incluir ofertas donde figure Perú o vacantes de ingeniería civil/infraestructura abiertas
+                # Incluir solo vacantes de Perú
                 is_peru = 'peru' in str(item).lower() or 'perú' in str(item).lower() or id_pais in ['173', 'PE', 'PER']
-                
-                # Extraer título exacto del puesto (primera frase antes del punto)
+                if not is_peru:
+                    continue
+
                 raw_full = clean_title(title)
                 first_sent = raw_full.split('.')[0].strip()
                 exact_puesto = first_sent.capitalize()
@@ -281,12 +202,12 @@ def get_typsa_jobs():
                 jobs.append({
                     "id": job_id,
                     "title": exact_puesto,
-                    "company": "TYPSA Perú / Internacional",
+                    "company": "TYPSA Perú",
                     "company_logo": "https://typsa.net/Typsa.jpg",
-                    "location": lugar if is_peru else f"{lugar} (Disponible p/ Perú)",
+                    "location": lugar,
                     "salary": "A convenir / Planilla corporativa",
                     "contract_type": "Ingeniería / Consultoría",
-                    "description": f"Vacante técnica en Grupo TYPSA. Puesto: {exact_puesto}. Requisitos y funciones: {raw_full}. Lugar: {lugar}.",
+                    "description": f"Vacante técnica en Grupo TYPSA Perú. Puesto: {exact_puesto}. Requisitos y funciones: {raw_full}. Lugar: {lugar}.",
                     "apply_url": "https://typsa.net/OfertasEmpleo/?lang=es",
                     "source": "TYPSA Portal de Empleo",
                     "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
@@ -296,124 +217,86 @@ def get_typsa_jobs():
                     "sector": "Ingeniería y Construcción",
                     "tags": ["TYPSA", "Ingeniería", "Infraestructura", "Construcción"]
                 })
-        print(f"[peru_private] TYPSA: {len(jobs)} ofertas de ingeniería cargadas.")
+        print(f"[peru_private] TYPSA: {len(jobs)} ofertas en Perú cargadas.")
     except Exception as e:
         print(f"[peru_private] Error en TYPSA API: {e}")
     return jobs
 
-# -------------------------------------------------------------
-# 4. PORTALES CORPORATIVOS PRIVADOS ADICIONALES (Perú)
-# -------------------------------------------------------------
-OTHER_PRIVATE_COMPANIES = [
-    {
-        "company": "Alicorp",
-        "title": "Practicante Pre-Profesional / Asistente de Operaciones",
-        "location": "Lima, Callao",
-        "salary": "S/. 1,200 - S/. 1,800 + Beneficios",
-        "contract_type": "Prácticas / Planilla",
-        "description": "Oportunidades de desarrollo en la empresa líder de consumo masivo en el Perú. Postula a través del portal de selección oficial de Alicorp.",
-        "apply_url": "https://alicorp.evaluar.com/",
-        "tags": ["Consumo Masivo", "Lima", "Callao", "Alicorp"]
-    },
-    {
-        "company": "Banco de Crédito del Perú (BCP)",
-        "title": "Asesor de Ventas y Servicios / Promotor de Servicios Bancarios",
-        "location": "Lima y Regiones",
-        "salary": "S/. 1,300 - S/. 2,200 + Bonos y EPS",
-        "contract_type": "Planilla BCP / Tiempo Completo",
-        "description": "Atención al cliente en agencia, transacciones en ventanilla y orientación sobre productos financieros del banco líder del Perú.",
-        "apply_url": "https://trabajaenbcp.evaluar.com/",
-        "tags": ["Banca", "BCP", "Finanzas", "Lima"]
-    },
-    {
-        "company": "Interbank",
-        "title": "Representante Financiero / Asistente de Atención al Cliente",
-        "location": "Lima y Agencias a Nivel Nacional",
-        "salary": "S/. 1,300 - S/. 2,000 + Comisiones y Planilla",
-        "contract_type": "Planilla Interbank",
-        "description": "Forma parte del Grupo Intercorp en tiendas Interbank a nivel nacional. Oportunidades de becas de estudio y línea de carrera.",
-        "apply_url": "https://interbank.pe/trabaja-con-nosotros",
-        "tags": ["Interbank", "Banca", "Intercorp"]
-    },
-    {
-        "company": "Sodimac & Maestro Perú",
-        "title": "Asesor de Ventas / Operador Logístico de Tienda",
-        "location": "Lima y Provincias",
-        "salary": "S/. 1,025 - S/. 1,500 + Bonos de Desempeño",
-        "contract_type": "Planilla / Full-time y Part-time",
-        "description": "Asesoría a clientes en proyectos del hogar, reposición de mercadería y control de inventario en tiendas Falabella Retail.",
-        "apply_url": "https://trabajaenfalabella.pe/",
-        "tags": ["Retail", "Falabella", "Lima", "Provincias"]
-    },
-    {
-        "company": "Ferreyros (Ferreycorp)",
-        "title": "Técnico Mecánico de Maquinaria Pesada / Electricista",
-        "location": "Lima, Arequipa, Minería",
-        "salary": "S/. 2,500 - S/. 4,500 según experiencia",
-        "contract_type": "Planilla Ferreycorp / Régimen Minero y Sede",
-        "description": "Mantenimiento preventivo y correctivo de maquinaria Caterpillar en talleres centrales y proyectos mineros del Perú.",
-        "apply_url": "https://ferreyros.evaluar.com/",
-        "tags": ["Minería", "Técnico", "Ferreyros", "Arequipa"]
-    }
-]
 
-def get_corporate_peru_jobs():
+# -------------------------------------------------------------
+# 3. AENZA (Ex Graña y Montero) - Vacantes reales en vivo (HiringRoom)
+# -------------------------------------------------------------
+def get_aenza_live_jobs():
     jobs = []
-    for c in OTHER_PRIVATE_COMPANIES:
-        job_id = hashlib.sha256(f"corp_{c['company']}_{c['title']}".encode()).hexdigest()[:16]
+    url = "https://aenza.hiringroom.com/jobs"
+    html = fetch_url(url)
+    if not html:
+        return jobs
+
+    soup = BeautifulSoup(html, 'html.parser')
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    seen_hrefs = set()
+
+    for a in soup.find_all('a', href=re.compile(r'/jobs/get_vacancy/[a-f0-9]+$', re.I)):
+        href = a.get('href', '').strip()
+        if not href or href in seen_hrefs or '/candidates/new' in href:
+            continue
+        seen_hrefs.add(href)
+
+        title_el = a.find('h4', class_=re.compile(r'name__vacancy'))
+        title = re.sub(r'\s+', ' ', title_el.get_text(' ', strip=True)).strip() if title_el else ""
+        if not title or 'base general' in title.lower():
+            continue
+
+        loc_pin = a.find('i', class_=re.compile(r'hr-Location-pin'))
+        location = re.sub(r'\s+', ' ', loc_pin.parent.get_text(' ', strip=True)).strip() if loc_pin and loc_pin.parent else "Lima, Perú"
+
+        area_el = a.find('i', class_=re.compile(r'hr-Work-area'))
+        area = re.sub(r'\s+', ' ', area_el.parent.get_text(' ', strip=True)).strip() if area_el and area_el.parent else "Ingeniería y Construcción"
+
+        apply_url = href if href.startswith('http') else f"https://aenza.hiringroom.com{href}"
+        job_id = hashlib.sha256(f"aenza_hr_{href}".encode('utf-8')).hexdigest()[:16]
+
         jobs.append({
             "id": job_id,
-            "title": c["title"],
-            "company": c["company"],
+            "title": title,
+            "company": "Aenza (Ex Graña y Montero)",
             "company_logo": "",
-            "location": c["location"],
-            "salary": c["salary"],
-            "contract_type": c["contract_type"],
-            "description": c["description"],
-            "apply_url": c["apply_url"],
-            "source": f"Trabaja con Nosotros ({c['company']})",
-            "published_at": "2026-11-01",
-            "expires_at": "Convocatoria Continua",
+            "location": location,
+            "salary": "Según evaluación / Planilla Corporativa",
+            "contract_type": "Planilla Corporativa",
+            "description": f"Vacante activa oficial en Aenza ({area}). Ubicación: {location}. Postulación directa a este puesto específico en el portal oficial HiringRoom de Aenza.",
+            "apply_url": apply_url,
+            "source": "Portal Oficial Aenza (HiringRoom)",
+            "published_at": today_iso,
+            "expires_at": "",
             "is_active": True,
-            "is_directory": True,
-            "tags": c["tags"]
+            "is_directory": False,
+            "sector": "Ingeniería y Construcción",
+            "tags": ["Aenza", "Construcción", "Ingeniería", area, location.split(',')[0].strip()]
         })
+
+    print(f"[peru_private] Aenza (HiringRoom): {len(jobs)} vacantes reales activas extraídas.")
     return jobs
 
+
 # -------------------------------------------------------------
-# FUNCIÓN PRINCIPAL
+# FUNCIÓN PRINCIPAL (Solo vacantes reales verificadas con enlace directo)
 # -------------------------------------------------------------
 def get_peru_private_jobs():
-    """Descarga e integra todas las fuentes de empresas privadas de Perú"""
+    """Descarga e integra todas las fuentes reales de empresas privadas de Perú"""
     all_jobs = []
-    print("\n[peru_private] Obteniendo empleos de bolsas de empresas privadas...")
-    
-    # 1. CIP Lima
-    try:
-        all_jobs.extend(get_cip_lima_jobs())
-    except Exception as e:
-        print(f"[peru_private] Falló CIP Lima: {e}")
+    print("\n[peru_private] Obteniendo empleos reales de empresas privadas...")
 
-    # 2. Grupo Delosi (Starbucks, KFC, etc.)
-    try:
-        all_jobs.extend(get_delosi_jobs())
-    except Exception as e:
-        print(f"[peru_private] Falló Delosi: {e}")
+    for fn_name, fn in [("CIP Lima", get_cip_lima_jobs), ("TYPSA", get_typsa_jobs), ("Aenza", get_aenza_live_jobs)]:
+        try:
+            all_jobs.extend(fn())
+        except Exception as e:
+            print(f"[peru_private] Falló {fn_name}: {e}")
 
-    # 3. TYPSA
-    try:
-        all_jobs.extend(get_typsa_jobs())
-    except Exception as e:
-        print(f"[peru_private] Falló TYPSA: {e}")
-
-    # 4. Otras empresas privadas (Alicorp, BCP, Ferreyros, etc.)
-    try:
-        all_jobs.extend(get_corporate_peru_jobs())
-    except Exception as e:
-        print(f"[peru_private] Falló Corporativos: {e}")
-
-    print(f"[peru_private] Total de empleos privados procesados: {len(all_jobs)}")
+    print(f"[peru_private] Total de empleos reales privados procesados: {len(all_jobs)}")
     return all_jobs
+
 
 if __name__ == '__main__':
     res = get_peru_private_jobs()

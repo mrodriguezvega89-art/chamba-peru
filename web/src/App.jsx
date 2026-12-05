@@ -51,65 +51,60 @@ const normalize = (str) => {
     .trim();
 };
 
-// Diccionario semántico de sinónimos, programas técnicos y equivalencias para Perú
+// Diccionario semántico preciso de equivalencias técnicas (solo sinónimos reales, sin falsos positivos)
 const SYNONYM_MAP = {
-  'autocad': ['autocad', 'cad', 'autodesk', 'planos', 'dibujante', 'proyectista', 'cadista', 'civil 3d', 'revit'],
-  'cad': ['autocad', 'cad', 'dibujante', 'planos'],
-  'civil3d': ['civil 3d', 'civil3d', 'autocad civil 3d', 'topografia', 'vial', 'carreteras', 'rasantes'],
-  'civil 3d': ['civil 3d', 'civil3d', 'autocad civil 3d', 'topografia', 'vial', 'carreteras'],
-  'revit': ['revit', 'bim', 'navisworks', 'modelado bim', 'autodesk revit'],
+  'autocad': ['autocad', 'cadista', 'autodesk autocad'],
+  'cad': ['cad', 'cadista', 'autocad'],
+  'civil3d': ['civil 3d', 'civil3d', 'autocad civil 3d'],
+  'civil 3d': ['civil 3d', 'civil3d', 'autocad civil 3d'],
+  'revit': ['revit', 'autodesk revit'],
   'bim': ['bim', 'revit', 'navisworks', 'modelador bim'],
-  's10': ['s10', 'costos y presupuestos', 'presupuesto', 'metrados', 'valorizaciones', 'precios unitarios'],
-  'primavera': ['primavera', 'primavera p6', 'cronograma', 'curva s', 'planificador'],
-  'p6': ['primavera', 'primavera p6', 'planificador'],
-  'sap2000': ['sap2000', 'etabs', 'estructuras', 'estructural'],
-  'etabs': ['etabs', 'sap2000', 'estructural'],
-  'arcgis': ['arcgis', 'qgis', 'gis', 'georreferenciacion', 'cuencas'],
-  'qgis': ['qgis', 'arcgis', 'gis'],
-  'watercad': ['watercad', 'epanet', 'riego', 'hidraulica', 'hidraulico'],
-  'powerbi': ['power bi', 'powerbi', 'dax', 'dashboard', 'business intelligence'],
-  'power bi': ['power bi', 'powerbi', 'dax'],
+  's10': ['s10', 's10 presupuestos', 'costos y presupuestos'],
+  'primavera': ['primavera', 'primavera p6'],
+  'p6': ['primavera', 'primavera p6'],
+  'sap2000': ['sap2000', 'etabs'],
+  'etabs': ['etabs', 'sap2000'],
+  'arcgis': ['arcgis', 'qgis'],
+  'qgis': ['qgis', 'arcgis'],
+  'watercad': ['watercad', 'epanet'],
+  'powerbi': ['power bi', 'powerbi'],
+  'power bi': ['power bi', 'powerbi'],
   'sap': ['sap', 'sap erp', 'sap r3', 'sap s4hana', 'sap fi', 'sap mm', 'sap pm', 'sap pp'],
-  'solidworks': ['solidworks', 'diseño mecanico', 'inventor'],
-  'concar': ['concar', 'siscont', 'contabilidad', 'tributacion', 'sunat', 'asistente contable'],
-  'agricola': ['agricola', 'agrícola', 'agronomo', 'agrónomo', 'agronomia', 'agroindustrial', 'riego', 'fundo', 'cultivo', 'cosecha', 'fertirriego', 'senasa', 'midagri', 'camposol', 'danper', 'viru'],
-  'agronomo': ['agronomo', 'agrónomo', 'agricola', 'agrícola', 'agronomia', 'agroindustrial', 'sanidad vegetal', 'plagas', 'fundo', 'cosecha'],
-  'sistemas': ['sistemas', 'software', 'computacion', 'informatica', 'programador', 'desarrollador', 'developer', 'ti', 'backend', 'frontend', 'fullstack', 'analista de sistemas'],
-  'industrial': ['industrial', 'procesos', 'mejora continua', 'lean', 'calidad', 'ssoma', 'seguridad industrial', 'produccion', 'operaciones', 'logistica', 'planta'],
-  'civil': ['civil', 'construccion', 'obras', 'estructuras', 'vial', 'puentes', 'edificaciones', 'topografia', 'residente'],
-  'mecanico': ['mecanico', 'mantenimiento', 'maquinaria', 'motores', 'diesel', 'ferreyros', 'caterpillar', 'komatsu', 'senati'],
-  'electricista': ['electricista', 'electrotecnia', 'tableros', 'subestaciones', 'plc', 'variadores', 'senati'],
-  'topografo': ['topografo', 'topografia', 'estacion total', 'nivel', 'civil 3d', 'gps diferencial', 'sencico'],
-  'senati': ['senati', 'tecnico', 'tecsup', 'egresado tecnico', 'mecanico', 'electricista', 'soldador'],
-  'sencico': ['sencico', 'topografia', 'edificaciones', 'laboratorio de suelos', 'construccion civil'],
+  'solidworks': ['solidworks'],
+  'concar': ['concar', 'siscont'],
+  'agricola': ['agricola', 'agronomo', 'agronomia', 'agroindustrial'],
+  'agronomo': ['agronomo', 'agricola', 'agronomia'],
+  'mecanico': ['mecanico', 'mecanica'],
+  'electricista': ['electricista', 'electrotecnia'],
+  'topografo': ['topografo', 'topografia'],
   // Entidades del Estado y Sector Público
-  'sedapal': ['sedapal', 'agua potable', 'alcantarillado', 'saneamiento', 'sanitaria'],
-  'sunat': ['sunat', 'tributaria', 'aduanas', 'aduanera', 'tributario', 'fiscalizacion tributaria'],
-  'reniec': ['reniec', 'identificacion', 'registro civil', 'registrador'],
-  'onpe': ['onpe', 'electoral', 'procesos electorales', 'odpe'],
-  'essalud': ['essalud', 'seguro social de salud', 'hospital', 'asistencial'],
-  'petroperu': ['petroperu', 'petroleos del peru', 'talara', 'refineria'],
-  'sutran': ['sutran', 'transporte terrestre', 'fiscalizacion', 'inspector de transito'],
-  'contraloria': ['contraloria', 'auditor', 'auditoria', 'control gubernamental', 'oci'],
-  'servir': ['servir', 'talento peru', 'cas', 'servicio civil'],
-  'atu': ['atu', 'transporte urbano', 'fiscalizador de transporte'],
-  'sunarp': ['sunarp', 'registros publicos', 'registral', 'catastro'],
-  'sunafil': ['sunafil', 'fiscalizacion laboral', 'inspector de trabajo'],
-  'sunedu': ['sunedu', 'universidades', 'educacion superior'],
-  'osiptel': ['osiptel', 'telecomunicaciones', 'regulacion'],
-  'inei': ['inei', 'estadistica e informatica', 'censos', 'encuestador'],
-  'corpac': ['corpac', 'aviacion', 'aeropuertos', 'transito aereo'],
+  'sedapal': ['sedapal'],
+  'sunat': ['sunat'],
+  'reniec': ['reniec'],
+  'onpe': ['onpe'],
+  'essalud': ['essalud'],
+  'petroperu': ['petroperu', 'petroleos del peru'],
+  'sutran': ['sutran'],
+  'contraloria': ['contraloria'],
+  'servir': ['servir', 'talento peru'],
+  'atu': ['atu'],
+  'sunarp': ['sunarp'],
+  'sunafil': ['sunafil'],
+  'sunedu': ['sunedu'],
+  'osiptel': ['osiptel'],
+  'inei': ['inei'],
+  'corpac': ['corpac'],
   'mml': ['mml', 'municipalidad de lima', 'munlima', 'metropolitana de lima'],
-  'municipalidad': ['municipalidad', 'municipio', 'comuna', 'gobierno local', 'serenazgo', 'distrital', 'provincial'],
-  'midis': ['midis', 'desarrollo e inclusion social'],
-  'mincul': ['mincul', 'ministerio de cultura', 'cultura', 'arqueologia'],
-  'mininter': ['mininter', 'ministerio del interior', 'seguridad ciudadana'],
-  'mindef': ['mindef', 'ministerio de defensa', 'defensa nacional'],
-  'minsa': ['minsa', 'ministerio de salud', 'salud publica'],
-  'produce': ['produce', 'ministerio de la produccion', 'pesqueria', 'mype'],
-  'mtpe': ['mtpe', 'ministerio de trabajo', 'promocion del empleo'],
-  'minjus': ['minjus', 'minjusdh', 'ministerio de justicia', 'defensa publica', 'abogados'],
-  'minam': ['minam', 'ministerio del ambiente', 'ambiental', 'biodiversidad']
+  'municipalidad': ['municipalidad', 'municipio'],
+  'midis': ['midis'],
+  'mincul': ['mincul', 'ministerio de cultura'],
+  'mininter': ['mininter', 'ministerio del interior'],
+  'mindef': ['mindef', 'ministerio de defensa'],
+  'minsa': ['minsa', 'ministerio de salud'],
+  'produce': ['produce', 'ministerio de la produccion'],
+  'mtpe': ['mtpe', 'ministerio de trabajo'],
+  'minjus': ['minjus', 'minjusdh', 'ministerio de justicia'],
+  'minam': ['minam', 'ministerio del ambiente']
 };
 
 const SOFTWARE_LIST = [
@@ -127,7 +122,87 @@ const SOFTWARE_LIST = [
   { id: 'CONCAR', label: 'CONCAR / Contable', icon: '🧾' },
 ];
 
-const isIsoDateString = (val) => typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+const SPANISH_MONTHS = {
+  ene: 1, enero: 1, feb: 2, febrero: 2, mar: 3, marzo: 3,
+  abr: 4, abril: 4, may: 5, mayo: 5, jun: 6, junio: 6,
+  jul: 7, julio: 7, ago: 8, agosto: 8, sep: 9, sept: 9,
+  septiembre: 9, set: 9, setiembre: 9, oct: 10, octubre: 10,
+  nov: 11, noviembre: 11, dic: 12, diciembre: 12
+};
+
+const parseSpanishDateToIso = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const s = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+  if (dmy) {
+    const d = parseInt(dmy[1], 10);
+    const m = parseInt(dmy[2], 10);
+    let y = parseInt(dmy[3], 10);
+    if (y < 100) y += 2000;
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2035) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  const txt = s.toLowerCase().match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóú]{3,12})\s+(?:de(?:l)?\s+)?(\d{4})$/);
+  if (txt) {
+    const d = parseInt(txt[1], 10);
+    const key = txt[2].normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const m = SPANISH_MONTHS[key] || SPANISH_MONTHS[key.slice(0, 3)];
+    const y = parseInt(txt[3], 10);
+    if (m && d >= 1 && d <= 31 && y >= 2020 && y <= 2035) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  return '';
+};
+
+const extractClosingDateFromText = (text) => {
+  if (!text) return '';
+  const datePart = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/.\\-]\\d{1,2}[/.\\-]\\d{2,4}|\\d{1,2}\\s+(?:de\\s+)?(?:ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|may(?:o)?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:t|tiembre)?|set(?:iembre)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\\s+(?:de(?:l)?\\s+)?\\d{4})';
+  const patterns = [
+    new RegExp(`\\bdel\\s+${datePart}\\s+al\\s+(${datePart})`, 'gi'),
+    new RegExp(`(?:vigente\\s+hasta|fecha\\s+fin(?:\\s+de\\s+publicaci[oó]n)?|fecha\\s+l[ií]mite|cierre(?:\\s+de\\s+postulaci[oó]n|\\s+de\\s+convocatoria)?|vence(?:\\s+el)?|vencimiento|plazo(?:\\s+m[aá]ximo|\\s+de\\s+postulaci[oó]n)?|postulaci[oó]n\\s+hasta(?:\\s+el)?|inscripci[oó]n\\s+hasta(?:\\s+el)?|recepci[oó]n\\s+(?:de\\s+cv\\s+)?hasta(?:\\s+el)?|presentaci[oó]n\\s+hasta(?:\\s+el)?|hasta\\s+el)\\s*[:\\-]?\\s*(${datePart})`, 'gi')
+  ];
+  const dates = [];
+  for (const rx of patterns) {
+    for (const m of text.matchAll(rx)) {
+      const iso = parseSpanishDateToIso(m[1]);
+      if (iso) dates.push(iso);
+    }
+  }
+  if (dates.length === 0) return '';
+  dates.sort();
+  return dates[dates.length - 1];
+};
+
+const isJobExpiredNow = (job, todayStr) => {
+  if (!job || job.is_active === false) return true;
+  const expIso = parseSpanishDateToIso(job.expires_at || '');
+  if (expIso && expIso < todayStr) return true;
+  const descClosing = extractClosingDateFromText(`${job.title || ''}\n${job.description || ''}`);
+  if (descClosing && descClosing < todayStr) return true;
+  return false;
+};
+
+const tokenMatchesText = (textNorm, token) => {
+  if (!textNorm || !token) return 0;
+  if (textNorm.includes(token)) return 2;
+  if (token === 'civil3d' && (textNorm.includes('civil 3d') || textNorm.includes('civil3d'))) return 2;
+  if (token === '3d' && textNorm.includes('civil 3d')) return 2;
+  if (token === 'p6' && textNorm.includes('primavera')) return 2;
+
+  const syns = SYNONYM_MAP[token];
+  if (syns && syns.some((syn) => textNorm.includes(syn))) return 1;
+
+  if (token.length > 5) {
+    const stem = token.replace(/(es|os|as|ero|era|ores|ora|ico|ica|al|ia|ado|ada)$/, '');
+    if (stem.length >= 4 && textNorm.includes(stem)) return 1;
+  }
+  return 0;
+};
 
 const isPublicSectorJob = (job) => (
   job.sector === 'Sector Público' ||
@@ -489,70 +564,71 @@ export default function App() {
     setVisibleCount(30);
   }, [searchTerm, selectedSector, selectedSoftware, selectedLocation, onlyWithSalary, onlyActive, includePublicSector, onlySaved]);
 
-  // Evaluador común de filtros de texto/faceta (usado tanto para lista visible como conteo oculto del Estado)
+  // Evaluador común de filtros y relevancia (Título primero, luego Descripción sin duplicados)
   const matchesSearchAndFacets = useMemo(() => {
-    const rawTokens = normalize(searchTerm).split(' ').filter(Boolean);
+    const queryNorm = normalize(searchTerm);
+    const rawTokens = queryNorm.split(' ').filter(Boolean);
     const todayStr = new Date().toISOString().split('T')[0];
 
     return {
       rawTokens,
-      matches: (job) => {
-        // 0. Filtro estricto de solo vacantes vigentes (solo comparar fechas YYYY-MM-DD reales)
-        if (onlyActive) {
-          if (job.is_active === false) return false;
-          if (job.expires_at && isIsoDateString(job.expires_at) && job.expires_at.trim() < todayStr) return false;
+      evaluate: (job) => {
+        // 0. Filtro estricto de vigencia (expires_at y fechas límite mencionadas en descripción/título)
+        if (onlyActive && isJobExpiredNow(job, todayStr)) {
+          return null;
         }
 
         // 0.2 Filtro de guardados
-        if (onlySaved && !savedJobs.includes(job.id)) return false;
+        if (onlySaved && !savedJobs.includes(job.id)) return null;
 
-        // 1. Crear documento compuesto con TODO el texto del empleo
-        const fullJobText = normalize(`
-          ${job.title || ''} 
+        const titleNorm = normalize(job.title || '');
+        const descAndMetaNorm = normalize(`
+          ${job.description || ''} 
           ${job.code || ''} 
           ${job.company || ''} 
           ${job.sector || ''} 
           ${job.location || ''} 
           ${job.salary || ''} 
           ${job.contract_type || ''} 
-          ${job.description || ''} 
           ${job.source || ''} 
           ${(job.tags || []).join(' ')}
           ${(job.tools || []).join(' ')}
         `);
+        const fullJobText = `${titleNorm} ${descAndMetaNorm}`;
 
-        // 2. Búsqueda Semántica Flexible con Sinónimos y Variantes Técnicas
+        // 2. Búsqueda con prioridad estricta: primero títulos, luego descripción/requisitos
+        let titleScore = 0;
+        let descScore = 0;
+
         if (rawTokens.length > 0) {
-          const matchesAllTokens = rawTokens.every(token => {
-            if (fullJobText.includes(token)) return true;
-            if (token === 'civil3d' && (fullJobText.includes('civil 3d') || fullJobText.includes('civil3d'))) return true;
-            if (token === '3d' && fullJobText.includes('civil 3d')) return true;
-            if (token === 'p6' && fullJobText.includes('primavera')) return true;
+          const phraseSynList = SYNONYM_MAP[queryNorm] || [];
+          const phraseInTitle = titleNorm.includes(queryNorm) || phraseSynList.some((s) => titleNorm.includes(s));
 
-            if (token.length > 5) {
-              const stem = token.replace(/(es|os|as|ero|era|ores|ora|ico|ica|al|ia|ado|ada)$/, '');
-              if (stem.length >= 4 && fullJobText.includes(stem)) return true;
-            }
+          const titleTokenScores = rawTokens.map((t) => tokenMatchesText(titleNorm, t));
+          const allTokensInTitle = titleTokenScores.every((s) => s > 0);
 
-            for (const [key, synonyms] of Object.entries(SYNONYM_MAP)) {
-              if (key === token || synonyms.includes(token)) {
-                if (synonyms.some(syn => fullJobText.includes(syn))) {
-                  return true;
-                }
-              }
+          if (phraseInTitle) {
+            titleScore = 3;
+          } else if (allTokensInTitle) {
+            titleScore = titleTokenScores.every((s) => s === 2) ? 2 : 1;
+          } else {
+            // Si no está en el título, verificar si los términos aparecen en la descripción / detalles
+            const fullTokenScores = rawTokens.map((t) => tokenMatchesText(fullJobText, t));
+            if (!fullTokenScores.every((s) => s > 0)) {
+              return null;
             }
-            return false;
-          });
-          if (!matchesAllTokens) return false;
+            const phraseInDesc = descAndMetaNorm.includes(queryNorm) || phraseSynList.some((s) => descAndMetaNorm.includes(s));
+            descScore = phraseInDesc ? 3 : fullTokenScores.every((s) => s === 2) ? 2 : 1;
+          }
         }
 
         // 2.1 Filtro directo por Software / Programa Técnico
         if (selectedSoftware !== 'ALL') {
           const swNorm = normalize(selectedSoftware);
           const matchesSw = fullJobText.includes(swNorm) ||
-            (job.tools || []).some(t => normalize(t).includes(swNorm)) ||
-            (job.tags || []).some(t => normalize(t).includes(swNorm));
-          if (!matchesSw) return false;
+            (job.tools || []).some((t) => normalize(t).includes(swNorm)) ||
+            (job.tags || []).some((t) => normalize(t).includes(swNorm));
+          if (!matchesSw) return null;
         }
 
         // 3. Filtro por Sector
@@ -564,7 +640,7 @@ export default function App() {
           const matchesSector = sectorNorm.includes(targetSectorNorm) ||
             tagsNorm.includes(targetSectorNorm) ||
             sourceNorm.includes(targetSectorNorm);
-          if (!matchesSector) return false;
+          if (!matchesSector) return null;
         }
 
         // 4. Filtro por Ubicación (soporta chips y escritura libre de cualquier ciudad/región)
@@ -572,29 +648,29 @@ export default function App() {
           const locNorm = normalize(job.location || '');
           const targetLoc = normalize(selectedLocation);
           if (targetLoc === 'lima') {
-            if (!locNorm.includes('lima')) return false;
+            if (!locNorm.includes('lima')) return null;
           } else if (targetLoc === 'remoto') {
-            if (!locNorm.includes('remoto')) return false;
+            if (!locNorm.includes('remoto')) return null;
           } else if (targetLoc === 'provincias') {
-            if (locNorm.includes('lima') || locNorm.includes('remoto')) return false;
+            if (locNorm.includes('lima') || locNorm.includes('remoto')) return null;
           } else if (!locNorm.includes(targetLoc)) {
-            return false;
+            return null;
           }
         }
 
         // 5. Con sueldo visible
         if (onlyWithSalary) {
           if (!job.salary || job.salary.includes('No especificado') || job.salary.includes('A convenir') || job.salary.includes('A tratar')) {
-            return false;
+            return null;
           }
         }
 
-        return true;
+        return { titleScore, descScore };
       }
     };
   }, [searchTerm, selectedSector, selectedSoftware, selectedLocation, onlyWithSalary, onlyActive, onlySaved, savedJobs]);
 
-  // Búsqueda inteligente con prioridad estricta: Destacadas > Vacantes reales recientes > Directorio estático
+  // Búsqueda inteligente: Primero TODOS los títulos coincidentes, después descripciones (sin repetir)
   const { filteredJobs, hiddenPublicMatchesCount } = useMemo(() => {
     const isExplicitPublicSearch = matchesSearchAndFacets.rawTokens.some(token =>
       ['sunat', 'sedapal', 'essalud', 'reniec', 'onpe', 'petroperu', 'sutran', 'contraloria',
@@ -603,28 +679,43 @@ export default function App() {
        'produce', 'mvcs', 'mtpe', 'minjus', 'minam', 'servir', 'cas', 'gobierno', 'estado'].some(k => token.includes(k) || k.includes(token))
     );
 
-    const visible = [];
+    const scoredVisible = [];
     let hiddenPubCount = 0;
 
     for (const job of jobs) {
-      if (!matchesSearchAndFacets.matches(job)) continue;
+      const evalRes = matchesSearchAndFacets.evaluate(job);
+      if (!evalRes) continue;
       const isPub = isPublicSectorJob(job);
       if (!includePublicSector && !isExplicitPublicSearch && isPub) {
         hiddenPubCount += 1;
         continue;
       }
-      visible.push(job);
+      scoredVisible.push({ job, ...evalRes });
     }
 
-    visible.sort((a, b) => {
-      if (a.is_featured && !b.is_featured) return -1;
-      if (!a.is_featured && b.is_featured) return 1;
-      if (!a.is_directory && b.is_directory) return -1;
-      if (a.is_directory && !b.is_directory) return 1;
-      return (b.published_at || '').localeCompare(a.published_at || '');
+    const hasSearchQuery = matchesSearchAndFacets.rawTokens.length > 0;
+    scoredVisible.sort((a, b) => {
+      if (hasSearchQuery) {
+        // 1) Todos los que coinciden en el TÍTULO van primero; luego los que coinciden en DESCRIPCIÓN
+        const aInTitle = a.titleScore > 0 ? 1 : 0;
+        const bInTitle = b.titleScore > 0 ? 1 : 0;
+        if (aInTitle !== bInTitle) return bInTitle - aInTitle;
+
+        // 2) Dentro del grupo de títulos o descripciones: coincidencia exacta de frase antes que parcial/sinónimo
+        if (a.titleScore !== b.titleScore) return b.titleScore - a.titleScore;
+        if (a.descScore !== b.descScore) return b.descScore - a.descScore;
+      }
+
+      // 3) Vacantes destacadas y fecha de publicación más reciente
+      if (a.job.is_featured && !b.job.is_featured) return -1;
+      if (!a.job.is_featured && b.job.is_featured) return 1;
+      return (b.job.published_at || '').localeCompare(a.job.published_at || '');
     });
 
-    return { filteredJobs: visible, hiddenPublicMatchesCount: hiddenPubCount };
+    return {
+      filteredJobs: scoredVisible.map((entry) => entry.job),
+      hiddenPublicMatchesCount: hiddenPubCount
+    };
   }, [jobs, matchesSearchAndFacets, includePublicSector]);
 
   // Lista visible paginada
@@ -1303,7 +1394,7 @@ export default function App() {
                     {/* Badge de Vigencia Oficial */}
                     {(() => {
                       const todayStr = new Date().toISOString().split('T')[0];
-                      const isExpired = (job.expires_at && isIsoDateString(job.expires_at) && job.expires_at.trim() < todayStr) || job.is_active === false;
+                      const isExpired = isJobExpiredNow(job, todayStr);
                       if (isExpired) {
                         return (
                           <span className="text-[11px] font-bold text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 flex items-center gap-1">

@@ -202,16 +202,20 @@ def scrape_mtc_cas():
         soup = BeautifulSoup(html, 'html.parser')
 
         for tr in soup.find_all('tr'):
-            tds = tr.find_all('td')
+            # Omitir filas contenedoras externas que incluyen otra tabla
+            if tr.find('table'):
+                continue
+            tds = tr.find_all('td', recursive=False)
             if len(tds) >= 3:
                 txts = [td.get_text(strip=True) for td in tds]
-                # Buscar fila de convocatoria con formato Nº ...
-                if any(k in txts[0].upper() for k in ['Nº', 'N°', 'CAS', 'MTC']):
-                    conv_num = clean_text(txts[0])
+                first_col = clean_text(txts[0])
+                # Validar que realmente sea un código de convocatoria MTC (ej. Nº 026-2026-MTC/11), no cabecera
+                if re.match(r'^(?:N[°º]\s*\d+|CAS\s*[-°ºN]*\s*\d+)', first_col, re.I):
+                    conv_num = first_col
                     cargo = clean_text(txts[1])
                     period = clean_text(txts[2]) if len(txts) > 2 else ""
 
-                    if not cargo or len(cargo) < 3:
+                    if not cargo or len(cargo) < 4 or 'desc. del servicio' in cargo.lower() or 'convocatorias - vigentes' in cargo.lower():
                         continue
 
                     # Extraer fecha fin: 'Del 17/11/2026 al 30/11/2026'
@@ -787,19 +791,17 @@ def scrape_direct_institutional_portals():
 # FUNCIÓN MAESTRA
 # =========================================================================
 def get_all_government_portal_jobs():
-    """Ejecuta los scrapers de todos los portales del Estado peruano solicitados"""
+    """Ejecuta los scrapers reales en vivo de todos los portales del Estado peruano"""
     all_gov_jobs = []
-    print("[Gov Portals] Iniciando extracción de portales oficiales del Estado...")
+    print("[Gov Portals] Iniciando extracción real de portales oficiales del Estado...")
 
     all_gov_jobs.extend(scrape_servir_talento_peru(max_pages=5))
     all_gov_jobs.extend(scrape_mtc_cas())
     all_gov_jobs.extend(scrape_mvcs_cac())
     all_gov_jobs.extend(scrape_pnsu())
     all_gov_jobs.extend(scrape_mvcs_conperne())
-    all_gov_jobs.extend(scrape_mvcs_requerimientos())
-    all_gov_jobs.extend(scrape_direct_institutional_portals())
 
-    print(f"[Gov Portals] Total de convocatorias y portales del Estado: {len(all_gov_jobs)}")
+    print(f"[Gov Portals] Total de convocatorias reales del Estado: {len(all_gov_jobs)}")
     return all_gov_jobs
 
 if __name__ == '__main__':

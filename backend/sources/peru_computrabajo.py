@@ -5,7 +5,9 @@ Extrae ofertas recién publicadas (ordenadas por fecha de publicación) en Lima 
 
 import re
 import ssl
+import json
 import time
+import html as html_lib
 import hashlib
 import urllib.request
 from datetime import datetime, timezone, timedelta
@@ -34,12 +36,25 @@ COMPUTRABAJO_ENDPOINTS = [
     ("Áncash", "https://pe.computrabajo.com/empleos-en-ancash?by=publicationtime"),
     ("Ingeniero", "https://pe.computrabajo.com/trabajo-de-ingeniero?by=publicationtime"),
     ("Cadista", "https://pe.computrabajo.com/trabajo-de-cadista?by=publicationtime"),
+    ("Civil 3D", "https://pe.computrabajo.com/trabajo-de-civil-3d?by=publicationtime"),
+    ("AutoCAD", "https://pe.computrabajo.com/trabajo-de-autocad?by=publicationtime"),
+    ("BIM", "https://pe.computrabajo.com/trabajo-de-bim?by=publicationtime"),
+    ("Revit", "https://pe.computrabajo.com/trabajo-de-revit?by=publicationtime"),
+    ("Topógrafo", "https://pe.computrabajo.com/trabajo-de-topografo?by=publicationtime"),
+    ("Costos y Presupuestos", "https://pe.computrabajo.com/trabajo-de-costos-y-presupuestos?by=publicationtime"),
+    ("Producción", "https://pe.computrabajo.com/trabajo-de-produccion?by=publicationtime"),
+    ("Mantenimiento", "https://pe.computrabajo.com/trabajo-de-mantenimiento?by=publicationtime"),
+    ("Calidad", "https://pe.computrabajo.com/trabajo-de-calidad?by=publicationtime"),
+    ("Logística", "https://pe.computrabajo.com/trabajo-de-logistica?by=publicationtime"),
+    ("Administración", "https://pe.computrabajo.com/trabajo-de-administracion?by=publicationtime"),
     ("Chofer", "https://pe.computrabajo.com/trabajo-de-chofer?by=publicationtime"),
     ("Contador", "https://pe.computrabajo.com/trabajo-de-contador?by=publicationtime"),
     ("Almacén", "https://pe.computrabajo.com/trabajo-de-almacen?by=publicationtime"),
     ("Practicante", "https://pe.computrabajo.com/trabajo-de-practicante?by=publicationtime"),
     ("Técnico", "https://pe.computrabajo.com/trabajo-de-tecnico?by=publicationtime"),
     ("Ventas", "https://pe.computrabajo.com/trabajo-de-ventas?by=publicationtime"),
+    ("Enfermera", "https://pe.computrabajo.com/trabajo-de-enfermera?by=publicationtime"),
+    ("Abogado", "https://pe.computrabajo.com/trabajo-de-abogado?by=publicationtime"),
 ]
 
 
@@ -258,6 +273,58 @@ def _fetch_single_computrabajo(pair):
     return jobs
 
 
+def _enrich_computrabajo_detail(job):
+    """Extrae descripción completa, fecha de cierre (validThrough) y herramientas desde el JSON-LD del detalle."""
+    url = job.get("apply_url")
+    if not url:
+        return job
+    ctx = _get_ssl_context()
+    try:
+        req = urllib.request.Request(url, headers=CHROME_HEADERS)
+        with urllib.request.urlopen(req, timeout=6, context=ctx) as resp:
+            page_html = resp.read().decode('utf-8', errors='ignore')
+        soup = BeautifulSoup(page_html, 'html.parser')
+        for sc in soup.find_all('script', type='application/ld+json'):
+            txt = sc.get_text() or ''
+            if 'JobPosting' not in txt:
+                continue
+            try:
+                data = json.loads(txt)
+            except Exception:
+                continue
+            graph = data.get('@graph', []) if isinstance(data, dict) else []
+            for node in graph:
+                if not isinstance(node, dict) or node.get('@type') != 'JobPosting':
+                    continue
+                raw_desc = node.get('description') or ''
+                clean_desc = html_lib.unescape(re.sub(r'<[^>]+>', ' ', raw_desc))
+                clean_desc = re.sub(r'\s+', ' ', clean_desc).strip()
+                if clean_desc:
+                    job["description"] = clean_desc[:900] + ("..." if len(clean_desc) > 900 else "")
+                    d_low = f"{job.get('title', '')} {clean_desc}".lower()
+                    tools = list(job.get("tools", []))
+                    for kw, label in [
+                        ('civil 3d', 'Civil 3D'), ('civil3d', 'Civil 3D'), ('autocad', 'AutoCAD'),
+                        ('revit', 'Revit'), ('bim', 'BIM'), ('s10', 'S10 Presupuestos'),
+                        ('excel', 'Excel Avanzado'), ('sap', 'SAP ERP'), ('primavera', 'Primavera P6'),
+                        ('concar', 'CONCAR'), ('solidworks', 'SolidWorks'), ('arcgis', 'ArcGIS'), ('power bi', 'Power BI')
+                    ]:
+                        if kw in d_low and label not in tools:
+                            tools.append(label)
+                    job["tools"] = tools
+                    for t in tools:
+                        if t not in job["tags"]:
+                            job["tags"].append(t)
+
+                valid_through = (node.get('validThrough') or '')[:10]
+                if re.match(r'^\d{4}-\d{2}-\d{2}$', valid_through):
+                    job["expires_at"] = valid_through
+                return job
+    except Exception:
+        pass
+    return job
+
+
 def get_computrabajo_jobs():
     """Extrae concurrentemente las vacantes más recientes de Computrabajo Perú."""
     all_jobs = []
@@ -266,14 +333,25 @@ def get_computrabajo_jobs():
         results = list(executor.map(_fetch_single_computrabajo, COMPUTRABAJO_ENDPOINTS))
 
     seen = set()
-    for batch in results:
+    tech_labels = {"Civil 3D", "AutoCAD", "BIM", "Revit", "Topógrafo", "Costos y Presupuestos", "Cadista", "Producción", "Ingeniero"}
+    priority_enrich_ids = set()
+
+    for (label, _), batch in zip(COMPUTRABAJO_ENDPOINTS, results):
         for j in batch:
             if j["id"] not in seen:
                 seen.add(j["id"])
                 all_jobs.append(j)
+            if label in tech_labels and len(priority_enrich_ids) < 65:
+                priority_enrich_ids.add(j["id"])
+
+    # Enriquecer descripciones reales de vacantes técnicas/software para búsquedas precisas en descripción
+    if priority_enrich_ids:
+        targets = [j for j in all_jobs if j["id"] in priority_enrich_ids]
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            list(executor.map(_enrich_computrabajo_detail, targets))
 
     all_jobs.sort(key=lambda x: x.get("published_at", ""), reverse=True)
-    print(f"[Computrabajo] {len(all_jobs)} vacantes reales recientes extraídas de Perú.")
+    print(f"[Computrabajo] {len(all_jobs)} vacantes reales recientes extraídas de Perú ({len(priority_enrich_ids)} con detalle completo).")
     return all_jobs
 
 

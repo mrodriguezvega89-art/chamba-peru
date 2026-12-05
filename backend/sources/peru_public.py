@@ -321,28 +321,6 @@ def parse_convocatoria_articles(html, default_company="Sector Público"):
             if kw in text_lower and tool_name not in tools_detected:
                 tools_detected.append(tool_name)
 
-        # Si el puesto está relacionado a ramas clave de ingeniería/técnicos, asociar software estándar si no está
-        if any(k in text_lower for k in ["agricola", "agrícola", "riego", "cuenca"]):
-            for t in ["AutoCAD", "Civil 3D", "ArcGIS"]:
-                if t not in tools_detected:
-                    tools_detected.append(t)
-        elif any(k in text_lower for k in ["civil", "vial", "caminos", "carretera", "topograf"]):
-            for t in ["AutoCAD", "Civil 3D", "S10 Presupuestos"]:
-                if t not in tools_detected:
-                    tools_detected.append(t)
-        elif any(k in text_lower for k in ["sistemas", "software", "computacion", "informática", "programador", "desarrollador"]):
-            for t in ["SQL", "Python", "Git"]:
-                if t not in tools_detected:
-                    tools_detected.append(t)
-        elif any(k in text_lower for k in ["industrial", "procesos", "calidad", "ssoma", "logistica"]):
-            for t in ["Excel Avanzado", "Power BI", "SAP ERP"]:
-                if t not in tools_detected:
-                    tools_detected.append(t)
-        elif any(k in text_lower for k in ["contab", "tributar", "auditor"]):
-            for t in ["CONCAR", "Excel Avanzado", "Sunat"]:
-                if t not in tools_detected:
-                    tools_detected.append(t)
-
         for t in tools_detected:
             if t not in tags:
                 tags.append(t)
