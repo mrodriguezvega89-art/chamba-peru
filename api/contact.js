@@ -36,7 +36,7 @@ export default async function handler(req, res) {
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
         <div style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #ffffff; padding: 22px 24px;">
           <span style="display: inline-block; background: rgba(255,255,255,0.16); color: #dbeafe; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; text-transform: uppercase;">
-            Contacto Web — Chamba Perú
+            Contacto Web — Vakania
           </span>
           <h2 style="margin: 10px 0 4px; font-size: 20px;">${escapeHtml(cleanTopic)}</h2>
           <p style="margin: 0; font-size: 13px; color: #bfdbfe;">Enviado por ${escapeHtml(cleanName)} (${escapeHtml(cleanEmail)})</p>
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
           </div>
 
           <div style="text-align: center; margin: 18px 0 6px;">
-            <a href="mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent('Re: ' + cleanTopic + ' — Chamba Perú')}"
+            <a href="mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent('Re: ' + cleanTopic + ' — Vakania')}"
                style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px; padding: 11px 22px; border-radius: 10px; margin: 4px;">
               Responder al Remitente
             </a>
@@ -78,11 +78,11 @@ export default async function handler(req, res) {
       </div>
     `;
 
-    const textContent = `CONTACTO WEB - CHAMBA PERU\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nFecha: ${sentAt}\n\nMensaje:\n${cleanMessage}\n\n${renderAuditText(audit)}`;
+    const textContent = `CONTACTO WEB - VAKANIA\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nFecha: ${sentAt}\n\nMensaje:\n${cleanMessage}\n\n${renderAuditText(audit)}`;
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
-      toName: 'Chamba Perú Soporte',
+      toName: 'Vakania Soporte',
       replyToEmail: cleanEmail,
       replyToName: cleanName,
       subject: `[Contacto Web] ${cleanTopic} - ${cleanName}`,

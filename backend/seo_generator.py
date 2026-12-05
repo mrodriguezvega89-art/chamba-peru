@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 import urllib.parse
 
-def generate_seo_assets(jobs, base_dir, site_url="https://chamba-peru-one.vercel.app"):
+def generate_seo_assets(jobs, base_dir, site_url="https://vakania.com"):
     """
     Genera automáticamente el sitemap.xml y robots.txt para Google, Bing y Yahoo
     optimizando la indexación para Google for Jobs y búsquedas orgánicas en Perú.
@@ -76,7 +76,7 @@ def generate_seo_assets(jobs, base_dir, site_url="https://chamba-peru-one.vercel
                 f.write(xml_str)
 
     # 2. Generar robots.txt
-    robots_content = f"""# Chamba Perú - Robots.txt Oficial
+    robots_content = f"""# Vakania - Robots.txt Oficial
 User-agent: *
 Allow: /
 Allow: /data/

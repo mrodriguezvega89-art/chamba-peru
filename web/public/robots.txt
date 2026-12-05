@@ -1,4 +1,4 @@
-# Chamba Perú - Robots.txt Oficial
+# Vakania - Robots.txt Oficial
 User-agent: *
 Allow: /
 Allow: /data/
@@ -10,4 +10,4 @@ Allow: /?departamento=*
 User-agent: Googlebot
 Allow: /
 
-Sitemap: https://chamba-peru-one.vercel.app/sitemap.xml
+Sitemap: https://vakania.com/sitemap.xml

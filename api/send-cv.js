@@ -80,7 +80,7 @@ export default async function handler(req, res) {
       <body>
         <div class="container">
           <div class="header">
-            <span class="badge">Portal Oficial Chamba Perú</span>
+            <span class="badge">Portal Oficial Vakania</span>
             <h1>Nueva Postulación Recibida</h1>
             <p>Puesto: <strong>${escapeHtml(jobTitle)}</strong> en <strong>${escapeHtml(company)}</strong></p>
           </div>
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
           <div class="body">
             <p class="lead">
               Estimado equipo de selección de <strong>${escapeHtml(company)}</strong>,<br><br>
-              A través de nuestro portal de empleo <strong>Chamba Perú</strong> se ha registrado un nuevo candidato interesado en su convocatoria laboral. A continuación se presentan los detalles y datos de contacto directo:
+              A través de nuestro portal de empleo <strong>Vakania</strong> se ha registrado un nuevo candidato interesado en su convocatoria laboral. A continuación se presentan los detalles y datos de contacto directo:
             </p>
 
             <div class="table-box">
@@ -144,7 +144,7 @@ export default async function handler(req, res) {
           </div>
 
           <div class="footer">
-            Este mensaje fue emitido automáticamente por <strong>Chamba Perú</strong> (https://chamba-peru-one.vercel.app) en respuesta a la postulación del candidato.<br>
+            Este mensaje fue emitido automáticamente por <strong>Vakania</strong> (https://vakania.com) en respuesta a la postulación del candidato.<br>
             Copia de respaldo archivada para auditoría en ${adminCopy}.
           </div>
         </div>
@@ -152,7 +152,7 @@ export default async function handler(req, res) {
       </html>
     `;
 
-    const textContent = `PORTAL CHAMBA PERU - NUEVA POSTULACION RECIBIDA
+    const textContent = `PORTAL VAKANIA - NUEVA POSTULACION RECIBIDA
 
 Puesto al que postula: ${jobTitle}
 Empresa: ${company}
@@ -169,7 +169,7 @@ CURRICULUM VITAE ADJUNTO:
 El archivo de CV (${fileName || 'Curriculum_Vitae.pdf'}) se encuentra adjunto a este correo listo para su descarga y evaluacion.
 
 Para contactar directamente al postulante, puede responder a este correo o escribir a ${email}.
-Este mensaje fue generado automaticamente a traves del Portal Chamba Peru (https://chamba-peru-one.vercel.app).
+Este mensaje fue generado automaticamente a traves del Portal Vakania (https://vakania.com).
 `;
 
     // Enviar a través del helper compartido de Brevo
@@ -179,7 +179,7 @@ Este mensaje fue generado automaticamente a traves del Portal Chamba Peru (https
       bccEmail: adminCopy,
       replyToEmail: applicantEmail,
       replyToName: name,
-      subject: `[Chamba Peru] Postulacion con CV: ${jobTitle} - ${name} (${company})`,
+      subject: `[Vakania] Postulacion con CV: ${jobTitle} - ${name} (${company})`,
       htmlContent,
       textContent,
       attachment: fileBase64 ? { name: fileName || 'Curriculum_Vitae.pdf', content: fileBase64 } : null

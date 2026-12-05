@@ -44,7 +44,7 @@ export async function sendViaBrevo({
   const senderEmail = extractEmail(process.env.SENDER_EMAIL) || 'chambaperu.notificaciones@gmail.com';
   const payload = {
     sender: {
-      name: 'Chamba Peru',
+      name: 'Vakania',
       email: senderEmail
     },
     to: [{ email: cleanTo, name: toName || cleanTo }],
@@ -55,7 +55,7 @@ export async function sendViaBrevo({
 
   const cleanBcc = extractEmail(bccEmail);
   if (cleanBcc) {
-    payload.bcc = [{ email: cleanBcc, name: 'Chamba Peru Admin' }];
+    payload.bcc = [{ email: cleanBcc, name: 'Vakania Admin' }];
   }
 
   const cleanReplyTo = extractEmail(replyToEmail);

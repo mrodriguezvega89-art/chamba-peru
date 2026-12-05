@@ -659,7 +659,7 @@ export default function App() {
     });
   };
 
-  // Copiar enlace directo de Chamba Perú para compartir con otros
+  // Copiar enlace directo de Vakania para compartir con otros
   const handleCopyLink = (job) => {
     const shareableUrl = `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
     navigator.clipboard.writeText(shareableUrl);
@@ -872,11 +872,11 @@ export default function App() {
       <header className="sticky top-0 z-30 bg-[#0B1528]/95 backdrop-blur-md border-b border-slate-800 shadow-md">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           
-          {/* Logo con el icono oficial y texto Chamba Perú */}
+          {/* Logo con el icono oficial y marca Vakania */}
           <div className="flex items-center gap-3">
             <img 
               src="/brand-icon.png" 
-              alt="Chamba Perú Logo" 
+              alt="Vakania Logo" 
               className="h-10 sm:h-11 w-auto object-contain filter drop-shadow-md cursor-pointer hover:scale-105 transition-transform" 
               onClick={() => {
                 setSearchTerm('');
@@ -896,14 +896,14 @@ export default function App() {
                   }}
                   className="font-black text-xl text-white tracking-tight cursor-pointer"
                 >
-                  Chamba<span className="text-red-500">Perú</span>
+                  Vak<span className="text-blue-400">ania</span>
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-900/60 text-blue-300 font-bold border border-blue-700/60 hidden sm:inline-block">
-                  Empleos Oficiales
+                  Perú • LATAM
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 hidden md:block">
-                Portal de Empleos y Convocatorias en Perú
+                Buscador de Empleos y Convocatorias Oficiales
               </p>
             </div>
           </div>
@@ -944,7 +944,7 @@ export default function App() {
               type="button"
               onClick={() => openContactModal('Consulta general / Soporte')}
               className="flex md:hidden items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:text-white transition-all cursor-pointer"
-              title="Contactar con Chamba Perú"
+              title="Contactar con Vakania"
             >
               <Mail className="w-4 h-4 text-blue-400" />
             </button>
@@ -1259,7 +1259,7 @@ export default function App() {
             </h2>
 
             {/* Contador real y global de Visitas y Clics */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Visitas reales globales acumuladas en Chamba Perú">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/90 border border-slate-200 rounded-lg text-xs text-slate-600 font-medium select-none shadow-xs" title="Visitas reales globales acumuladas en Vakania">
               <Eye className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span><strong>{metrics.visits !== null ? metrics.visits.toLocaleString('es-PE') : '—'}</strong> visitas</span>
             </div>
@@ -1780,7 +1780,7 @@ export default function App() {
               Guía de Convocatorias y Empleos Oficiales en Perú 2026
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Chamba Perú es un agregador independiente y gratuito diseñado para conectar a los profesionales, técnicos y egresados peruanos con ofertas laborales legítimas y convocatorias del Estado en los 25 departamentos del país.
+              Vakania es un agregador independiente y gratuito diseñado para conectar a profesionales, técnicos y egresados con ofertas laborales legítimas y convocatorias oficiales sin intermediarios.
             </p>
           </div>
 
@@ -1827,7 +1827,7 @@ export default function App() {
       {/* 4. Modal para Publicar Vacante Directamente desde la Web */}
       {showPublishModal && (() => {
         const mailSubject = `Publicar Vacante (${planType === 'GRATIS_15' ? '1ra GRATIS 15 días' : 'Plan S/ 5'}): ${pubForm.company || 'Empresa'} - ${pubForm.title || 'Puesto'}`;
-        const mailBody = `Solicitud de Publicación de Vacante en Chamba Perú
+        const mailBody = `Solicitud de Publicación de Vacante en Vakania
 
 Empresa: ${pubForm.company || ''} ${pubForm.ruc ? `(RUC: ${pubForm.ruc})` : ''}
 Titulo de la Vacante: ${pubForm.title || ''}
@@ -1975,7 +1975,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                   <div className="space-y-1">
                     <h3 className="text-2xl font-black text-slate-900">¡Vacante enviada con éxito!</h3>
                     <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                      Tu solicitud fue recibida por el equipo de <strong>Chamba Perú</strong> y será revisada para su activación en el portal.
+                      Tu solicitud fue recibida por el equipo de <strong>Vakania</strong> y será revisada para su activación en el portal.
                     </p>
                   </div>
 
@@ -2017,7 +2017,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                       </span>
                     </div>
                     <h3 className="text-xl sm:text-2xl font-black text-slate-900">
-                      Publicar Vacante en Chamba Perú
+                      Publicar Vacante en Vakania
                     </h3>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       Envía los datos directamente desde esta ventana. Llegará al correo oficial de revisión y te responderemos de inmediato.
@@ -2289,7 +2289,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                   <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600">
                     <span className="flex items-center gap-1.5 font-bold text-slate-800">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      <span>Revisión Editorial Chamba Perú</span>
+                      <span>Revisión Editorial Vakania</span>
                     </span>
                     <span className="text-slate-500 font-medium">Activación en menos de 24 h</span>
                   </div>
@@ -2412,7 +2412,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
           };
 
           try {
-            // 1. Intentar envío automático a través de la API Serverless propia de Chamba Perú (/api/send-cv)
+            // 1. Intentar envío automático a través de la API Serverless propia de Vakania (/api/send-cv)
             const base64File = await toBase64(applyForm.file);
             const apiRes = await fetch('/api/send-cv', {
               method: 'POST',
@@ -2456,7 +2456,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
           formData.append('Fecha y Hora de Envio', new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }));
           formData.append('Mensaje de Presentacion', applyForm.message.trim() || 'Sin mensaje adicional');
           formData.append('Curriculum Vitae', applyForm.file);
-          formData.append('_subject', `[Chamba Perú] Nueva Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()} (${selectedJob.company})`);
+          formData.append('_subject', `[Vakania] Nueva Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()} (${selectedJob.company})`);
           formData.append('_replyto', applyForm.email.trim());
           formData.append('_captcha', 'false');
           formData.append('_template', 'table');
@@ -2542,7 +2542,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
 
                   <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Verificada en Chamba Perú</span>
+                    <span>Verificada en Vakania</span>
                   </span>
                 </div>
 
@@ -2664,7 +2664,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                           ¡Ya enviaste tu CV a esta vacante!
                         </h4>
                         <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-                          Tu postulación para <strong>{selectedJob.title}</strong> fue remitida con éxito al departamento de selección de <strong>{selectedJob.company}</strong> con copia de respaldo a Chamba Perú.
+                          Tu postulación para <strong>{selectedJob.title}</strong> fue remitida con éxito al departamento de selección de <strong>{selectedJob.company}</strong> con copia de respaldo a Vakania.
                         </p>
                       </div>
 
@@ -2686,7 +2686,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-slate-500 font-medium">Respaldo de postulación:</span>
-                          <span className="text-[11px] text-emerald-800 font-bold">Chamba Perú Verificado</span>
+                          <span className="text-[11px] text-emerald-800 font-bold">Vakania Verificado</span>
                         </div>
                       </div>
 
@@ -3053,7 +3053,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
 
           <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200">
             <div className="space-y-1 text-center md:text-left">
-              <p className="font-bold text-slate-800">Portal de Empleos Perú (Chamba Perú) — Vacantes Laborales Oficiales</p>
+              <p className="font-bold text-slate-800">Vakania — Buscador de Empleos y Convocatorias Oficiales (vakania.com)</p>
               <p className="text-[11px] text-slate-500 max-w-xl">
                 Buscador independiente de vacantes reales en Perú: MTPE Empleos Perú, sector privado, colegios profesionales y convocatorias del Estado en los 25 departamentos (Ley N° 27806).
               </p>
@@ -3132,7 +3132,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                 'Accept': 'application/json'
               },
               body: JSON.stringify({
-                _subject: `[Contacto Web Chamba Perú] ${contactForm.topic} - ${cName}`,
+                _subject: `[Contacto Web Vakania] ${contactForm.topic} - ${cName}`,
                 _replyto: cEmail,
                 _template: 'table',
                 Nombre: cName,
@@ -3154,7 +3154,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
           }
         };
 
-        const directMailtoHref = `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(`[Chamba Perú] ${contactForm.topic}`)}&body=${encodeURIComponent(`Hola equipo de Chamba Perú,\n\nNombre: ${contactForm.name}\nCorreo: ${contactForm.email}\nTeléfono: ${contactForm.phone || '-'}\n\n${contactForm.message}`)}`;
+        const directMailtoHref = `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent(`[Vakania] ${contactForm.topic}`)}&body=${encodeURIComponent(`Hola equipo de Vakania,\n\nNombre: ${contactForm.name}\nCorreo: ${contactForm.email}\nTeléfono: ${contactForm.phone || '-'}\n\n${contactForm.message}`)}`;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
@@ -3202,7 +3202,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
                   <div className="space-y-1">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
                       <Mail className="w-3.5 h-3.5" />
-                      Contacto Oficial Chamba Perú
+                      Contacto Oficial Vakania
                     </span>
                     <h3 className="text-xl font-black text-slate-900">Escríbenos directamente</h3>
                     <p className="text-xs text-slate-600">
@@ -3366,12 +3366,12 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
               <X className="w-5 h-5" />
             </button>
             <h3 className="text-lg font-black text-slate-900">
-              {legalModal === 'privacy' ? 'Política de Privacidad y Protección de Datos' : 'Términos de Uso de Chamba Perú'}
+              {legalModal === 'privacy' ? 'Política de Privacidad y Protección de Datos' : 'Términos de Uso de Vakania'}
             </h3>
             {legalModal === 'privacy' ? (
               <div className="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
                 <p>
-                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Chamba Perú informa que no vende ni comercializa datos personales de los postulantes.
+                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Vakania informa que no vende ni comercializa datos personales de los postulantes.
                 </p>
                 <p>
                   Cuando utilizas el formulario de postulación directa con CV en una vacante destacada, tus datos (nombre, teléfono, correo y archivo adjunto) se remiten únicamente al empleador responsable de esa convocatoria y al buzón de auditoría administrativa (<code>todoventasperu@outlook.com.pe</code>).
@@ -3383,7 +3383,7 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
             ) : (
               <div className="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
                 <p>
-                  <strong>Chamba Perú</strong> es un buscador informativo independiente y 100% gratuito para postulantes. Nunca cobramos dinero a candidatos por postular ni por participar en procesos de selección.
+                  <strong>Vakania</strong> es un buscador informativo independiente y 100% gratuito para postulantes. Nunca cobramos dinero a candidatos por postular ni por participar en procesos de selección.
                 </p>
                 <p>
                   Las ofertas externas enlazan directamente al portal oficial del empleador o entidad convocante (MTPE Empleos Perú, SERVIR, portales estatales, colegios profesionales y bolsas públicas), quienes son exclusivos responsables de sus procesos de evaluación y contratación.

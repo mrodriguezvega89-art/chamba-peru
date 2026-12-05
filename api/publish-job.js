@@ -114,7 +114,7 @@ export default async function handler(req, res) {
     const htmlContent = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 660px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
         <div style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 22px 24px;">
-          <h2 style="margin: 0; font-size: 19px;">Nueva Solicitud de Publicación — Chamba Perú</h2>
+          <h2 style="margin: 0; font-size: 19px;">Nueva Solicitud de Publicación — Vakania</h2>
           <p style="margin: 6px 0 0; font-size: 13px; color: #93c5fd;">${escapeHtml(planLabel)}</p>
         </div>
         <div style="padding: 22px 24px; font-size: 13px; color: #1e293b; line-height: 1.6;">
@@ -133,7 +133,7 @@ export default async function handler(req, res) {
 
           <div style="margin: 16px 0; text-align: center;">
             ${replyEmail ? `
-              <a href="mailto:${encodeURIComponent(replyEmail)}?subject=${encodeURIComponent('Aprobación de vacante en Chamba Perú: ' + cleanTitle)}"
+              <a href="mailto:${encodeURIComponent(replyEmail)}?subject=${encodeURIComponent('Aprobación de vacante en Vakania: ' + cleanTitle)}"
                  style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 10px 18px; border-radius: 8px; margin: 4px;">
                 Responder al Empleador (${escapeHtml(replyEmail)})
               </a>
@@ -161,7 +161,7 @@ export default async function handler(req, res) {
     `;
 
     const textContent = [
-      'NUEVA VACANTE - CHAMBA PERU',
+      'NUEVA VACANTE - VAKANIA',
       `Plan: ${planLabel}`,
       `Empresa / RUC: ${companyDisplay}`,
       `Puesto: ${cleanTitle}`,
@@ -184,7 +184,7 @@ export default async function handler(req, res) {
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
-      toName: 'Chamba Perú Admin',
+      toName: 'Vakania Admin',
       replyToEmail: replyEmail,
       replyToName: cleanCompany,
       subject: `${riskTitleTag ? riskTitleTag + ' ' : ''}[Publicar Vacante] ${cleanTitle} - ${cleanCompany}`,
