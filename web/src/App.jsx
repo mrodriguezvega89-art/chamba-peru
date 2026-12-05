@@ -281,7 +281,6 @@ export default function App() {
 
   // Formulario y datos de Publicar Vacante y Contacto Directo
   const ADMIN_EMAIL = 'todoventasperu@outlook.com.pe';
-  const [clientIp, setClientIp] = useState('Detectando...');
   const [copiedMail, setCopiedMail] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactSubmitting, setContactSubmitting] = useState(false);
@@ -319,26 +318,36 @@ export default function App() {
     setShowContactModal(true);
   };
 
+  const getClientMeta = () => {
+    try {
+      return {
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        lang: navigator.language || '',
+        offsetMin: new Date().getTimezoneOffset()
+      };
+    } catch {
+      return {};
+    }
+  };
+
   const [planType, setPlanType] = useState('GRATIS_15');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [pubForm, setPubForm] = useState({
     company: '',
+    ruc: '',
     title: '',
+    location: 'Lima',
+    sector: 'Empresas Privadas Perú',
+    modality: 'Tiempo Completo',
+    salary: '',
+    tools: '',
     description: '',
     requirements: '',
     contact: '',
     date: ''
   });
-
-  // Detectar IP pública real del usuario para auditoría y control de vacantes
-  useEffect(() => {
-    fetch('https://api.ipify.org?format=json')
-      .then((res) => res.json())
-      .then((data) => setClientIp(data.ip || 'No disponible'))
-      .catch(() => setClientIp('Verificada por conexión'));
-  }, []);
 
   // Métricas discretas del portal (Visitas reales y clics en vacantes)
   const [metrics, setMetrics] = useState(() => {
@@ -1799,9 +1808,12 @@ export default function App() {
         const mailSubject = `Publicar Vacante (${planType === 'GRATIS_15' ? '1ra GRATIS 15 días' : 'Plan S/ 5'}): ${pubForm.company || 'Empresa'} - ${pubForm.title || 'Puesto'}`;
         const mailBody = `Solicitud de Publicación de Vacante en Chamba Perú
 
-Empresa o Ruc: ${pubForm.company || ''}
+Empresa: ${pubForm.company || ''} ${pubForm.ruc ? `(RUC: ${pubForm.ruc})` : ''}
 Titulo de la Vacante: ${pubForm.title || ''}
+Ubicacion: ${pubForm.location || 'Lima'} | Modalidad: ${pubForm.modality || 'Tiempo Completo'}
+Sector: ${pubForm.sector || 'Empresas Privadas Perú'} | Sueldo: ${pubForm.salary || 'A convenir'}
 Contacto Obligatorio (Correo/Teléfono): ${pubForm.contact || ''}
+Herramientas clave: ${pubForm.tools || '-'}
 Descripcion de la Vacante: ${pubForm.description || ''}
 Requisitos de la Vacante: ${pubForm.requirements || ''}
 Fecha para la Vacante: ${pubForm.date || ''}
@@ -1809,10 +1821,7 @@ Fecha para la Vacante: ${pubForm.date || ''}
 --------------------------------------------------
 PLAN SELECCIONADO:
 ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el TOP como si fuera pagado)' : '• Plan: S/ 5.00 soles (2 vacantes x 1 mes en el TOP vía Yape/Plin)'}
---------------------------------------------------
-DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
-• IP de origen del remitente: ${clientIp}
-• Fecha y hora de envío: ${new Date().toLocaleString('es-PE')}
+• Fecha de envío: ${new Date().toLocaleString('es-PE')}
 --------------------------------------------------`;
 
         const mailtoUrl = `mailto:todoventasperu@outlook.com.pe?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`;
@@ -1834,18 +1843,22 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
             "Plan Seleccionado": planType === 'GRATIS_15' 
               ? "🟢 1ra Publicación GRATIS (15 días en el TOP)" 
               : "⭐ Plan S/ 5.00 soles (2 vacantes x 1 mes en el TOP)",
-            "Empresa o RUC": pubForm.company.trim(),
+            "Empresa o RUC": `${pubForm.company.trim()}${pubForm.ruc.trim() ? ` (RUC: ${pubForm.ruc.trim()})` : ''}`,
             "Título de la Vacante": pubForm.title.trim(),
+            "Ubicación / Departamento": pubForm.location,
+            "Sector": pubForm.sector,
+            "Modalidad": pubForm.modality,
+            "Sueldo Referencial": pubForm.salary.trim() || 'A convenir',
+            "Herramientas": pubForm.tools.trim() || '-',
             "Contacto Obligatorio (Correo / Teléfono)": pubForm.contact.trim(),
             "Descripción": pubForm.description.trim(),
             "Requisitos": pubForm.requirements.trim(),
             "Fecha Límite": pubForm.date.trim(),
-            "IP Remitente Verificada (Inalterable)": clientIp,
             "Fecha de Envío": new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' })
           };
 
           try {
-            // 1. Intentar envío inmediato vía API propia Brevo (/api/publish-job)
+            // 1. Intentar envío inmediato vía API propia Brevo (/api/publish-job) con auditoría silenciosa en servidor
             const brevoRes = await fetch('/api/publish-job', {
               method: 'POST',
               headers: {
@@ -1854,13 +1867,19 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
               },
               body: JSON.stringify({
                 company: pubForm.company.trim(),
+                ruc: pubForm.ruc.trim(),
                 title: pubForm.title.trim(),
+                location: pubForm.location,
+                sector: pubForm.sector,
+                modality: pubForm.modality,
+                salary: pubForm.salary.trim(),
+                tools: pubForm.tools.trim(),
                 contact: pubForm.contact.trim(),
                 description: pubForm.description.trim(),
                 requirements: pubForm.requirements.trim(),
                 date: pubForm.date.trim(),
                 planType,
-                clientIp
+                clientMeta: getClientMeta()
               })
             });
 
@@ -1935,21 +1954,22 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                   <div className="space-y-1">
                     <h3 className="text-2xl font-black text-slate-900">¡Vacante enviada con éxito!</h3>
                     <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                      Se ha enviado la solicitud de publicación a <strong>todoventasperu@outlook.com.pe</strong> con tu IP de auditoría verificada.
+                      Tu solicitud fue recibida por el equipo de <strong>Chamba Perú</strong> y será revisada para su activación en el portal.
                     </p>
                   </div>
 
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs text-slate-700 max-w-md mx-auto text-left space-y-2">
                     <p>• <strong>Puesto enviado:</strong> {pubForm.title} ({pubForm.company})</p>
+                    <p>• <strong>Ubicación y Modalidad:</strong> {pubForm.location} • {pubForm.modality}</p>
+                    <p>• <strong>Sector / Sueldo:</strong> {pubForm.sector} • {pubForm.salary || 'A convenir'}</p>
                     <p>• <strong>Contacto registrado:</strong> {pubForm.contact}</p>
-                    <p>• <strong>IP auditada:</strong> <code className="font-mono text-blue-700">{clientIp}</code></p>
                     {planType === 'GRATIS_15' ? (
                       <p className="text-emerald-800 font-bold bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                        🟢 Al ser tu 1ra publicación, tu vacante se activará 100% GRATIS durante 15 días en el TOP (primeros lugares).
+                        🟢 Si cumple con las políticas del portal, se activará 100% GRATIS durante 15 días en el TOP (primeros lugares).
                       </p>
                     ) : (
                       <p className="text-blue-800 font-bold bg-blue-50 p-2 rounded-lg border border-blue-200">
-                        ⭐ Plan de S/ 5.00 soles (2 vacantes x 1 mes en el TOP). Te responderemos con los datos de Yape / Plin.
+                        ⭐ Plan de S/ 5.00 soles (2 vacantes x 1 mes en el TOP). Te enviaremos los datos de Yape / Plin a tu contacto.
                       </p>
                     )}
                   </div>
@@ -1958,7 +1978,7 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                     onClick={() => {
                       setShowPublishModal(false);
                       setSubmitSuccess(false);
-                      setPubForm({ company: '', title: '', description: '', requirements: '', contact: '', date: '' });
+                      setPubForm({ company: '', ruc: '', title: '', location: 'Lima', sector: 'Empresas Privadas Perú', modality: 'Tiempo Completo', salary: '', tools: '', description: '', requirements: '', contact: '', date: '' });
                     }}
                     className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all shadow-md active:scale-95"
                   >
@@ -2044,17 +2064,17 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                     </div>
                   )}
 
-                  {/* Campos del Formulario */}
+                  {/* Campos del Formulario Estructurado */}
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Empresa o RUC: <span className="text-red-500">*</span>
+                          Razón Social o Empresa: <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Ej. Comercial Lima SAC / 20601234567"
+                          placeholder="Ej. Constructora Lima SAC"
                           value={pubForm.company}
                           onChange={(e) => setPubForm({ ...pubForm, company: e.target.value })}
                           className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -2063,43 +2083,166 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
 
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
+                          RUC de Empresa (Recomendado):
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Ej. 20601234567"
+                          maxLength={11}
+                          value={pubForm.ruc}
+                          onChange={(e) => setPubForm({ ...pubForm, ruc: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
                           Título de la Vacante: <span className="text-red-500">*</span>
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="Ej. Asistente Contable / Vendedor"
+                          placeholder="Ej. Asistente Contable / Residente de Obra"
                           value={pubForm.title}
                           onChange={(e) => setPubForm({ ...pubForm, title: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Departamento / Ciudad: <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                          value={pubForm.location}
+                          onChange={(e) => setPubForm({ ...pubForm, location: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                        >
+                          <option value="Lima">Lima</option>
+                          <option value="Remoto - Perú">Remoto - Todo el Perú</option>
+                          <option value="Arequipa">Arequipa</option>
+                          <option value="La Libertad">La Libertad (Trujillo)</option>
+                          <option value="Piura">Piura</option>
+                          <option value="Cusco">Cusco</option>
+                          <option value="Junín">Junín (Huancayo)</option>
+                          <option value="Lambayeque">Lambayeque (Chiclayo)</option>
+                          <option value="Áncash">Áncash</option>
+                          <option value="Ica">Ica</option>
+                          <option value="Cajamarca">Cajamarca</option>
+                          <option value="Puno">Puno</option>
+                          <option value="Callao">Callao</option>
+                          <option value="Loreto">Loreto (Iquitos)</option>
+                          <option value="San Martín">San Martín</option>
+                          <option value="Huánuco">Huánuco</option>
+                          <option value="Ayacucho">Ayacucho</option>
+                          <option value="Ucayali">Ucayali</option>
+                          <option value="Tacna">Tacna</option>
+                          <option value="Moquegua">Moquegua</option>
+                          <option value="Apurímac">Apurímac</option>
+                          <option value="Amazonas">Amazonas</option>
+                          <option value="Huancavelica">Huancavelica</option>
+                          <option value="Madre de Dios">Madre de Dios</option>
+                          <option value="Pasco">Pasco</option>
+                          <option value="Tumbes">Tumbes</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Sector:</label>
+                        <select
+                          value={pubForm.sector}
+                          onChange={(e) => setPubForm({ ...pubForm, sector: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                        >
+                          {sectorList.filter((s) => s.id !== 'ALL').map((s) => (
+                            <option key={s.id} value={s.id}>{s.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Modalidad:</label>
+                        <select
+                          value={pubForm.modality}
+                          onChange={(e) => setPubForm({ ...pubForm, modality: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                        >
+                          <option value="Tiempo Completo">Tiempo Completo</option>
+                          <option value="Híbrido">Híbrido</option>
+                          <option value="Remoto">100% Remoto</option>
+                          <option value="Medio Tiempo">Medio Tiempo</option>
+                          <option value="Prácticas / Trainee">Prácticas / Trainee</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Sueldo (Opcional):</label>
+                        <input
+                          type="text"
+                          placeholder="Ej. S/ 2,500 - S/ 3,200"
+                          value={pubForm.salary}
+                          onChange={(e) => setPubForm({ ...pubForm, salary: e.target.value })}
                           className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>
                     </div>
 
                     {/* Contacto Obligatorio */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-900 mb-1">
+                          Correo RRHH, WhatsApp o URL: <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ej. rrhh@empresa.pe o 987654321"
+                          value={pubForm.contact}
+                          onChange={(e) => setPubForm({ ...pubForm, contact: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-blue-300 bg-blue-50/20 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Fecha de cierre / Vigencia: <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Ej. 2026-12-20 o Hasta cubrir vacante"
+                          value={pubForm.date}
+                          onChange={(e) => setPubForm({ ...pubForm, date: e.target.value })}
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    </div>
+
                     <div>
-                      <label className="block text-xs font-bold text-slate-900 mb-1 flex items-center justify-between">
-                        <span>Correo o WhatsApp de Contacto: <span className="text-red-500">*</span></span>
-                        <span className="text-[10px] text-blue-600 font-normal">Obligatorio para responderte y verificar</span>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Programas / Herramientas clave (Opcional):
                       </label>
                       <input
                         type="text"
-                        required
-                        placeholder="Ej. reclutamiento@tuempresa.com o 987654321"
-                        value={pubForm.contact}
-                        onChange={(e) => setPubForm({ ...pubForm, contact: e.target.value })}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-blue-300 bg-blue-50/20 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="Ej. AutoCAD, Civil 3D, Excel Avanzado, SAP (separados por coma)"
+                        value={pubForm.tools}
+                        onChange={(e) => setPubForm({ ...pubForm, tools: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Descripción de la Vacante: <span className="text-red-500">*</span>
+                        Descripción y Funciones del Puesto: <span className="text-red-500">*</span>
                       </label>
                       <textarea
                         rows="2"
                         required
-                        placeholder="Detalla las funciones principales, horario o modalidad (Presencial/Remoto)..."
+                        placeholder="Detalla las funciones principales, horario y lugar exacto de trabajo..."
                         value={pubForm.description}
                         onChange={(e) => setPubForm({ ...pubForm, description: e.target.value })}
                         className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
@@ -2113,37 +2256,21 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                       <textarea
                         rows="2"
                         required
-                        placeholder="Ej. Egresado o técnico, 1 año de experiencia, manejo de Excel..."
+                        placeholder="Ej. Egresado o técnico, 1 año de experiencia, licencia A-I..."
                         value={pubForm.requirements}
                         onChange={(e) => setPubForm({ ...pubForm, requirements: e.target.value })}
                         className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
                       />
                     </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Fecha o Vigencia de la Vacante: <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Ej. Hasta el 30 de Noviembre / Contratación Inmediata"
-                        value={pubForm.date}
-                        onChange={(e) => setPubForm({ ...pubForm, date: e.target.value })}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
                   </div>
 
-                  {/* Auditoría de IP Inalterable */}
+                  {/* Sello neutral de revisión editorial (sin exponer auditoría IP en UI) */}
                   <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600">
                     <span className="flex items-center gap-1.5 font-bold text-slate-800">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      <span>Auditoría de IP Activa:</span>
+                      <span>Revisión Editorial Chamba Perú</span>
                     </span>
-                    <span className="font-mono text-slate-700">
-                      IP Verificada: <strong className="text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">{clientIp}</strong>
-                    </span>
+                    <span className="text-slate-500 font-medium">Activación en menos de 24 h</span>
                   </div>
 
                   {/* Botón de Envío Directo */}
@@ -2251,7 +2378,6 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
               name: applyForm.name.trim(),
               phone: applyForm.phone.trim(),
               email: applyForm.email.trim(),
-              ip: clientIp,
               fileName: applyForm.file?.name
             };
             const updated = {
@@ -2281,7 +2407,6 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                 jobTitle: selectedJob.title,
                 company: selectedJob.company,
                 targetEmail: targetEmail || 'copinsa.ingenieros@gmail.com',
-                clientIp: clientIp,
                 fileName: applyForm.file?.name,
                 fileBase64: base64File
               })
@@ -2307,7 +2432,6 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
           formData.append('Puesto al que postula', selectedJob.title);
           formData.append('Empresa Destino', selectedJob.company);
           formData.append('Correo Oficial de la Empresa', targetEmail || 'copinsa.ingenieros@gmail.com');
-          formData.append('IP Reconocida del Postulante', clientIp);
           formData.append('Fecha y Hora de Envio', new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }));
           formData.append('Mensaje de Presentacion', applyForm.message.trim() || 'Sin mensaje adicional');
           formData.append('Curriculum Vitae', applyForm.file);
@@ -2539,13 +2663,9 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                           <span className="text-slate-500 font-medium">Archivo de CV entregado:</span>
                           <span className="font-mono text-blue-700 font-bold truncate max-w-[200px]">{appliedJobs[selectedJob.id]?.fileName || 'Curriculum_Vitae.pdf'}</span>
                         </div>
-                        <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
-                          <span className="text-slate-500 font-medium">IP Reconocida del Postulante:</span>
-                          <span className="font-mono font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">{appliedJobs[selectedJob.id]?.ip || clientIp}</span>
-                        </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-slate-500 font-medium">Copia oficial recibida:</span>
-                          <span className="text-[11px] text-emerald-800 font-bold">todoventasperu@outlook.com.pe</span>
+                          <span className="text-slate-500 font-medium">Respaldo de postulación:</span>
+                          <span className="text-[11px] text-emerald-800 font-bold">Chamba Perú Verificado</span>
                         </div>
                       </div>
 
@@ -2768,19 +2888,14 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                         />
                       </div>
 
-                      {/* Información de IP Reconocida y Auditoría Chamba Perú */}
-                      <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 text-[11px] text-slate-700 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="flex items-center gap-1.5 font-bold text-slate-800">
-                            <ShieldCheck className="w-4 h-4 text-blue-600" />
-                            <span>IP del Postulante Reconocida:</span>
-                          </span>
-                          <span className="font-mono font-bold text-blue-800 bg-white px-2 py-0.5 rounded border border-blue-200">
-                            {clientIp}
-                          </span>
+                      {/* Información de respaldo y entrega directa */}
+                      <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 text-[11px] text-slate-700 space-y-1">
+                        <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                          <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                          <span>Envío Directo y Respaldado</span>
                         </div>
-                        <p className="text-[10.5px] text-slate-500 leading-tight">
-                          • Se enviará una copia automática de tu postulación y archivo CV a <strong>todoventasperu@outlook.com.pe</strong> para auditoría y registro de Chamba Perú.
+                        <p className="text-[10.5px] text-slate-600 leading-tight">
+                          • Tu postulación y CV adjunto se envían de inmediato al área de selección con copia de respaldo de entrega.
                         </p>
                       </div>
 
@@ -2975,7 +3090,7 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                 phone: contactForm.phone.trim(),
                 topic: contactForm.topic,
                 message: cMsg,
-                clientIp
+                clientMeta: getClientMeta()
               })
             });
 
@@ -3003,8 +3118,7 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                 Correo: cEmail,
                 'Teléfono / WhatsApp': contactForm.phone.trim() || 'No especificado',
                 Motivo: contactForm.topic,
-                Mensaje: cMsg,
-                IP: clientIp
+                Mensaje: cMsg
               })
             });
             if (res.ok) {
@@ -3049,7 +3163,6 @@ DATOS DE VERIFICACIÓN Y AUDITORÍA INALTERABLE:
                   <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-700 text-left space-y-1.5">
                     <p>• <strong>Motivo:</strong> {contactForm.topic}</p>
                     <p>• <strong>Remitente:</strong> {contactForm.name} ({contactForm.email})</p>
-                    <p>• <strong>IP verificada:</strong> <code className="font-mono text-blue-700">{clientIp}</code></p>
                   </div>
                   <button
                     type="button"

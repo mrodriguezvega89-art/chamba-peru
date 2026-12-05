@@ -1,6 +1,7 @@
 // Serverless Function para Vercel: Envío Automático de CVs por Servidor
 // Sin intermediarios en inglés, sin botones de activación para la empresa destino.
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
+import { getRequestIp } from './_audit.js';
 
 export default async function handler(req, res) {
   // Configuración de CORS para permitir solicitudes desde el frontend
@@ -42,6 +43,7 @@ export default async function handler(req, res) {
 
     const companyDestination = extractEmail(targetEmail) || 'copinsa.ingenieros@gmail.com';
     const adminCopy = 'todoventasperu@outlook.com.pe';
+    const resolvedIp = getRequestIp(req) || clientIp || 'Conexión verificada en servidor';
 
     const cleanPhone = (phone || '').replace(/\D/g, '');
     const waLink = cleanPhone.length >= 9
@@ -112,7 +114,7 @@ export default async function handler(req, res) {
               </div>
               <div class="row">
                 <span class="label">IP de Origen (Verificada):</span>
-                <span class="value">${escapeHtml(clientIp || 'IP Dinámica Registrada')}</span>
+                <span class="value">${escapeHtml(resolvedIp)}</span>
               </div>
             </div>
 
@@ -160,7 +162,7 @@ DATOS DEL CANDIDATO:
 - Telefono / WhatsApp: ${phone || 'No especificado'}
 - Correo electronico: ${email}
 - Fecha y hora de envio: ${new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' })}
-- IP verificada: ${clientIp || 'IP Dinamica'}
+- IP verificada: ${resolvedIp}
 
 ${message ? `MENSAJE DE PRESENTACION:\n"${message}"\n\n` : ''}
 CURRICULUM VITAE ADJUNTO:

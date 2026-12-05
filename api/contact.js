@@ -1,5 +1,6 @@
 // Serverless Function para Vercel: Formulario directo de Contacto y Soporte hacia el correo administrador
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
+import { inspectConnectionAudit, renderAuditEmailHtml, renderAuditText } from './_audit.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -10,7 +11,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido. Solo POST.' });
 
   try {
-    const { name, email, phone, topic, message, clientIp } = req.body || {};
+    const { name, email, phone, topic, message, clientMeta } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = extractEmail(email);
     const cleanPhone = String(phone || '').trim();
@@ -29,6 +30,7 @@ export default async function handler(req, res) {
     const waLink = waDigits.length >= 9
       ? `https://wa.me/${waDigits.startsWith('51') ? waDigits : '51' + waDigits}`
       : '';
+    const audit = await inspectConnectionAudit(req, clientMeta);
 
     const htmlContent = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
@@ -68,15 +70,15 @@ export default async function handler(req, res) {
             ` : ''}
           </div>
 
-          <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 18px 0 12px;" />
-          <p style="font-size: 11px; color: #64748b; margin: 0;">
-            IP verificada: ${escapeHtml(clientIp || 'No disponible')} | Fecha (Lima): ${escapeHtml(sentAt)}
+          ${renderAuditEmailHtml(audit)}
+          <p style="font-size: 11px; color: #64748b; margin: 12px 0 0;">
+            Fecha (Lima): ${escapeHtml(sentAt)}
           </p>
         </div>
       </div>
     `;
 
-    const textContent = `CONTACTO WEB - CHAMBA PERU\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nFecha: ${sentAt}\nIP: ${clientIp || '-'}\n\nMensaje:\n${cleanMessage}`;
+    const textContent = `CONTACTO WEB - CHAMBA PERU\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nFecha: ${sentAt}\n\nMensaje:\n${cleanMessage}\n\n${renderAuditText(audit)}`;
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
