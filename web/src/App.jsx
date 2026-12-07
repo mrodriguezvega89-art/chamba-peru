@@ -259,6 +259,9 @@ export default function App() {
   const [selectedJob, setSelectedJob] = useState(null);
   const [showMobileDetail, setShowMobileDetail] = useState(false);
   const detailPanelRef = useRef(null);
+  const headerRef = useRef(null);
+  const resultsTopRef = useRef(null);
+  const [headerHeight, setHeaderHeight] = useState(112);
   const deepLinkHandledRef = useRef(false);
   const manualSelectedRef = useRef(false);
   const [jobDetailLoading, setJobDetailLoading] = useState(false);
@@ -483,6 +486,16 @@ export default function App() {
     await enrichJobDetail(job);
   };
 
+  const scrollToResults = () => {
+    if (!resultsTopRef.current) {
+      window.scrollTo({ top: 220, behavior: 'smooth' });
+      return;
+    }
+    const headerH = headerRef.current ? headerRef.current.getBoundingClientRect().height : 112;
+    const targetTop = resultsTopRef.current.getBoundingClientRect().top + window.scrollY - headerH - 8;
+    window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  };
+
   // Paginación progresiva para velocidad instantánea con 1,700+ empleos
   const [visibleCount, setVisibleCount] = useState(30);
 
@@ -581,6 +594,24 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
+  }, []);
+
+  // Medir altura real del encabezado fijo para posicionar el panel lateral sin solapamientos
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) setHeaderHeight(h);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, []);
 
   // Sincronizar URL para SEO y enlaces directos sin recargar
@@ -1210,7 +1241,7 @@ export default function App() {
     return (
       <div className="flex flex-col">
         {/* Cabecera fija estilo Indeed dentro del panel */}
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-200 p-4 sm:p-6 space-y-3">
+        <div className={`sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-200 p-4 sm:p-6 space-y-3 ${isMobile ? '' : 'rounded-t-2xl'}`}>
           {isMobile && (
             <div className="flex items-center justify-between pb-1">
               <button
@@ -1653,18 +1684,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 overflow-x-hidden">
+    <div
+      className="min-h-screen flex flex-col bg-slate-50 text-slate-800 overflow-x-clip"
+      style={{ '--sticky-top': `${headerHeight + 14}px` }}
+    >
       
-      {/* 1. Barra superior de navegación (Diseño Dark Moderno con Icono Oficial) */}
-      <header className="sticky top-0 z-30 bg-[#0B1528]/95 backdrop-blur-md border-b border-slate-800 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+      {/* 1. Barra superior fija (Encabezado + Barra de búsqueda activa siempre visibles) */}
+      <header ref={headerRef} className="sticky top-0 z-30 bg-[#0B1528]/95 backdrop-blur-md border-b border-slate-800 shadow-md">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
           
           {/* Logo con el icono oficial y marca Vakania */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img 
               src="/brand-icon.png" 
               alt="Vakania Logo" 
-              className="h-10 sm:h-11 w-auto object-contain filter drop-shadow-md cursor-pointer hover:scale-105 transition-transform" 
+              className="h-9 sm:h-10 w-auto object-contain filter drop-shadow-md cursor-pointer hover:scale-105 transition-transform shrink-0" 
               onClick={() => {
                 setSearchTerm('');
                 setSelectedSector('ALL');
@@ -1672,7 +1706,7 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span 
                   onClick={() => {
@@ -1681,22 +1715,22 @@ export default function App() {
                     setSelectedLocation('ALL');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="font-black text-xl text-white tracking-tight cursor-pointer"
+                  className="font-black text-lg sm:text-xl text-white tracking-tight cursor-pointer whitespace-nowrap"
                 >
                   Vak<span className="text-blue-400">ania</span>
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-900/60 text-blue-300 font-bold border border-blue-700/60 hidden sm:inline-block">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-900/60 text-blue-300 font-bold border border-blue-700/60 hidden sm:inline-block whitespace-nowrap">
                   Perú • LATAM
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 hidden md:block">
+              <p className="text-[11px] text-slate-400 hidden lg:block truncate">
                 Buscador de Empleos y Convocatorias Oficiales
               </p>
             </div>
           </div>
 
           {/* Menú de Navegación Central (Desktop) */}
-          <nav className="hidden md:flex items-center gap-5 text-xs font-semibold text-slate-300">
+          <nav className="hidden md:flex items-center gap-5 text-xs font-semibold text-slate-300 shrink-0">
             <button 
               onClick={() => {
                 setSearchTerm('');
@@ -1704,20 +1738,20 @@ export default function App() {
                 setSelectedLocation('ALL');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-white transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               Inicio
             </button>
             <button 
-              onClick={() => window.scrollTo({ top: 380, behavior: 'smooth' })}
-              className="hover:text-white transition-colors cursor-pointer"
+              onClick={scrollToResults}
+              className="hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               Buscar Empleo
             </button>
             <button
               type="button"
               onClick={() => openContactModal('Consulta general / Soporte')}
-              className="hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
+              className="hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
             >
               <Mail className="w-3.5 h-3.5 text-blue-400" />
               <span>Contacto / Ayuda</span>
@@ -1725,7 +1759,7 @@ export default function App() {
           </nav>
 
           {/* Acciones Derecha: Contacto Móvil, Guardados y Publicar Oferta */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Botón Contacto Directo visible en móvil */}
             <button
               type="button"
@@ -1738,7 +1772,7 @@ export default function App() {
             {/* Botón Guardados */}
             <button
               onClick={() => setOnlySaved(!onlySaved)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
                 onlySaved 
                   ? 'bg-amber-500 text-white border-amber-600 shadow-sm' 
                   : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700 hover:text-white'
@@ -1754,96 +1788,105 @@ export default function App() {
               )}
             </button>
 
-            {/* Botón Rojo "Publicar Oferta" como en la imagen */}
+            {/* Botón Rojo "Publicar Oferta" */}
             <button
               onClick={() => setShowPublishModal(true)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             >
-              <PlusCircle className="w-4 h-4" />
+              <PlusCircle className="w-4 h-4 shrink-0" />
               <span>Publicar Oferta</span>
             </button>
           </div>
         </div>
+
+        {/* Barra de Búsqueda Dual Activa siempre visible al hacer scroll */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 pb-2.5 pt-0.5">
+          <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center bg-white rounded-xl sm:rounded-full p-1 shadow-lg shadow-black/35 border border-slate-200/90 gap-1 sm:gap-0">
+            {/* Campo 1: Puesto, palabra clave */}
+            <div className="flex items-center flex-1 min-w-0 px-2.5 sm:px-3 py-1">
+              <Search className="w-4 h-4 text-slate-400 shrink-0 mr-2" />
+              <input
+                type="text"
+                aria-label="Puesto, empresa o palabra clave"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    refreshLiveJobs(searchTerm);
+                    scrollToResults();
+                  }
+                }}
+                placeholder="Puesto, empresa o palabra clave (ej. cadista, chofer, ventas)..."
+                className="w-full min-w-0 text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none text-xs sm:text-sm font-medium"
+              />
+              {searchTerm && (
+                <button type="button" onClick={() => setSearchTerm('')} className="p-1 text-slate-400 hover:text-slate-600 rounded-full shrink-0" title="Limpiar búsqueda">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Separador vertical */}
+            <div className="hidden sm:block w-px h-6 bg-slate-200 my-auto shrink-0" />
+
+            {/* Campo 2: Ciudad + Botón Buscar */}
+            <div className="flex items-center gap-1 sm:flex-1 sm:min-w-0 border-t border-slate-100 sm:border-t-0 pt-1 sm:pt-0">
+              <div className="flex items-center flex-1 min-w-0 px-2.5 sm:px-3 py-1">
+                <MapPin className="w-4 h-4 text-slate-400 shrink-0 mr-2" />
+                <input
+                  type="text"
+                  aria-label="Ciudad o región"
+                  value={selectedLocation === 'ALL' ? '' : selectedLocation}
+                  onChange={(e) => setSelectedLocation(e.target.value || 'ALL')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      refreshLiveJobs(searchTerm);
+                      scrollToResults();
+                    }
+                  }}
+                  placeholder="Ciudad o región (ej. Lima, Arequipa)..."
+                  className="w-full min-w-0 text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none text-xs sm:text-sm font-medium"
+                />
+                {selectedLocation !== 'ALL' && (
+                  <button type="button" onClick={() => setSelectedLocation('ALL')} className="p-1 text-slate-400 hover:text-slate-600 rounded-full shrink-0" title="Limpiar ubicación">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  refreshLiveJobs(searchTerm);
+                  scrollToResults();
+                }}
+                className="px-4 sm:px-6 py-1.5 sm:py-2 rounded-lg sm:rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer shrink-0"
+              >
+                Buscar
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* 2. Hero y Buscador Dual (Ultra Compacto y Limpio) */}
-      <section className="bg-gradient-to-b from-[#0B1528] via-[#0D1C34] to-[#0A1322] text-white pt-8 pb-7 px-4 border-b border-slate-800 relative overflow-hidden">
+      {/* 2. Hero y Filtros Rápidos */}
+      <section className="bg-gradient-to-b from-[#0B1528] via-[#0D1C34] to-[#0A1322] text-white pt-5 pb-5 px-4 border-b border-slate-800 relative overflow-hidden">
         {/* Glows y Luces de Fondo */}
         <div className="absolute -top-20 -left-20 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-20 -right-20 w-96 h-96 bg-red-600/15 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="max-w-4xl mx-auto text-center space-y-4 relative z-10">
+        <div className="max-w-4xl mx-auto text-center space-y-3.5 relative z-10">
           
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-blue-900/50 text-blue-200 text-[11px] font-semibold border border-blue-700/40">
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>
                 Portal Oficial de Empleos en Perú — {jobs.length > 0 ? `${jobs.length.toLocaleString('es-PE')} vacantes activas verificadas` : '2,500+ vacantes verificadas'}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-tight">
+            <h1 className="text-xl sm:text-3xl md:text-4xl font-black text-white tracking-tight leading-tight">
               ¡Encuentra tu próxima <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-400 via-rose-300 to-white">chamba</span> hoy mismo!
             </h1>
-          </div>
-
-          {/* Barra de Búsqueda Dual Estilo Cápsula (Puesto + Ciudad + Botón Rojo "Buscar") */}
-          <div className="max-w-3xl mx-auto">
-            <div className="flex flex-col sm:flex-row items-center bg-white rounded-2xl sm:rounded-full p-2 shadow-2xl shadow-black/60 border border-slate-200 gap-2 sm:gap-0">
-              
-              {/* Campo 1: Puesto, palabra clave */}
-              <div className="flex items-center flex-1 w-full px-3 py-1.5">
-                <Search className="w-5 h-5 text-slate-400 shrink-0 mr-2.5" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      refreshLiveJobs(searchTerm);
-                      window.scrollTo({ top: 380, behavior: 'smooth' });
-                    }
-                  }}
-                  placeholder="Puesto, empresa o palabra clave (ej. cadista, chofer, ventas)..."
-                  className="w-full text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none text-sm font-medium"
-                />
-                {searchTerm && (
-                  <button onClick={() => setSearchTerm('')} className="p-1 text-slate-400 hover:text-slate-600 rounded-full">
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              {/* Separador vertical */}
-              <div className="hidden sm:block w-px h-8 bg-slate-200 my-auto" />
-
-              {/* Campo 2: Ciudad o región */}
-              <div className="flex items-center flex-1 w-full px-3 py-1.5">
-                <MapPin className="w-5 h-5 text-slate-400 shrink-0 mr-2.5" />
-                <input
-                  type="text"
-                  value={selectedLocation === 'ALL' ? '' : selectedLocation}
-                  onChange={(e) => setSelectedLocation(e.target.value || 'ALL')}
-                  placeholder="Ciudad o región (ej. Lima, Arequipa, Ica)..."
-                  className="w-full text-slate-800 placeholder-slate-400 bg-transparent focus:outline-none text-sm font-medium"
-                />
-                {selectedLocation !== 'ALL' && (
-                  <button onClick={() => setSelectedLocation('ALL')} className="p-1 text-slate-400 hover:text-slate-600 rounded-full">
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              {/* Botón Rojo "Buscar" */}
-              <button
-                onClick={() => {
-                  refreshLiveJobs(searchTerm);
-                  window.scrollTo({ top: 380, behavior: 'smooth' });
-                }}
-                className="w-full sm:w-auto px-8 py-3 rounded-xl sm:rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-sm shadow-md transition-all active:scale-95 cursor-pointer shrink-0"
-              >
-                Buscar
-              </button>
-            </div>
           </div>
 
           {/* Filtros Primordiales: Una sola fila limpia y compacta */}
@@ -2037,7 +2080,7 @@ export default function App() {
       </section>
 
       {/* 3. Contenido Principal (Ancho amplio tipo Indeed) */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-8 flex-1 w-full">
+      <main ref={resultsTopRef} className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-8 flex-1 w-full">
         {/* Barra de estado y contador de resultados */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-3 border-b border-slate-200 mb-6">
           <div className="flex flex-wrap items-center gap-2">
@@ -2386,7 +2429,7 @@ export default function App() {
             {selectedJob && (
               <aside
                 ref={detailPanelRef}
-                className="hidden lg:block lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-lg sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto"
+                className="hidden lg:block lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-lg lg:sticky lg:top-[var(--sticky-top)] lg:max-h-[calc(100vh-var(--sticky-top)-16px)] overflow-y-auto"
               >
                 {renderJobDetailPanel({ isMobile: false })}
               </aside>
@@ -2418,7 +2461,7 @@ export default function App() {
                   key={dep}
                   onClick={() => {
                     setSelectedLocation(dep);
-                    window.scrollTo({ top: 320, behavior: 'smooth' });
+                    scrollToResults();
                   }}
                   className={`px-3 py-1 text-xs rounded-lg font-medium transition-all ${
                     selectedLocation === dep 
