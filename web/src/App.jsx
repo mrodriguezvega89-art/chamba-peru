@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, 
   MapPin, 
@@ -11,6 +11,7 @@ import {
   Filter, 
   Sparkles,
   ChevronRight,
+  ArrowLeft,
   RefreshCw,
   PlusCircle,
   X,
@@ -255,8 +256,11 @@ export default function App() {
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [highlightedJobId, setHighlightedJobId] = useState(null);
 
-  // Estado para Modal de Detalle de Empleo y Postulación Directa con CV
+  // Estado para Panel Lateral (Desktop estilo Indeed) y Vista Detalle (Móvil)
   const [selectedJob, setSelectedJob] = useState(null);
+  const [showMobileDetail, setShowMobileDetail] = useState(false);
+  const detailPanelRef = useRef(null);
+  const deepLinkHandledRef = useRef(false);
   const [jobDetailLoading, setJobDetailLoading] = useState(false);
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const [applyForm, setApplyForm] = useState({
@@ -421,13 +425,8 @@ export default function App() {
     } catch {}
   };
 
-  const handleOpenJob = async (job) => {
-    setSelectedJob(job);
-    setApplySuccess(false);
-    setApplyError('');
-    setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
-    trackJobClick(job?.id || job?.title);
-
+  const enrichJobDetail = async (job) => {
+    if (!job) return;
     const url = job.apply_url || '';
     const canEnrich =
       url.includes('pe.computrabajo.com/') ||
@@ -467,6 +466,20 @@ export default function App() {
         setJobDetailLoading(false);
       }
     }
+  };
+
+  const handleOpenJob = async (job) => {
+    setSelectedJob(job);
+    if (job?.id) setHighlightedJobId(job.id);
+    setShowMobileDetail(true);
+    setApplySuccess(false);
+    setApplyError('');
+    setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
+    if (detailPanelRef.current) {
+      detailPanelRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    trackJobClick(job?.id || job?.title);
+    await enrichJobDetail(job);
   };
 
   // Paginación progresiva para velocidad instantánea con 1,700+ empleos
@@ -551,7 +564,10 @@ export default function App() {
       const urlSector = params.get('sector');
       const urlDep = params.get('departamento');
 
-      if (urlId) setHighlightedJobId(urlId);
+      if (urlId) {
+        setHighlightedJobId(urlId);
+        setShowMobileDetail(true);
+      }
       if (urlQ) setSearchTerm(urlQ);
       if (urlDep) setSelectedLocation(urlDep);
       if (urlSector) {
@@ -954,6 +970,33 @@ export default function App() {
     return filteredJobs.slice(0, visibleCount);
   }, [filteredJobs, visibleCount]);
 
+  // Auto-seleccionar oferta en el panel lateral estilo Indeed (prioriza ?id= en carga inicial o la 1ra vacante filtrada)
+  useEffect(() => {
+    if (loading) return;
+    if (highlightedJobId && !deepLinkHandledRef.current && jobs.length > 0) {
+      const deepJob = jobs.find((j) => j.id === highlightedJobId);
+      if (deepJob) {
+        deepLinkHandledRef.current = true;
+        setSelectedJob(deepJob);
+        enrichJobDetail(deepJob);
+        return;
+      }
+    }
+
+    if (displayedJobs.length === 0) {
+      if (selectedJob) setSelectedJob(null);
+      setShowMobileDetail(false);
+      return;
+    }
+
+    const stillVisible = selectedJob && displayedJobs.some((j) => j.id === selectedJob.id);
+    if (!stillVisible) {
+      const first = displayedJobs[0];
+      setSelectedJob(first);
+      enrichJobDetail(first);
+    }
+  }, [loading, highlightedJobId, displayedJobs, jobs]);
+
   // Formato legible y exacto de fecha (sin desfase UTC -> Perú)
   const formatDate = (isoString, relHint = '') => {
     if (relHint && isoString && isoString.includes('T')) {
@@ -988,12 +1031,631 @@ export default function App() {
     }
   };
 
+  // Renderizador reutilizable del panel lateral (Desktop estilo Indeed) y hoja móvil
+  const renderJobDetailPanel = ({ isMobile = false } = {}) => {
+    if (!selectedJob) return null;
+    const isDirect = !!selectedJob.is_direct_apply || !!selectedJob.is_featured || !!selectedJob.employer_email;
+    const hasAppliedSelected = isDirect && !!appliedJobs[selectedJob.id];
+    const targetEmail = selectedJob.employer_email || (selectedJob.apply_url && selectedJob.apply_url.startsWith('mailto:') ? selectedJob.apply_url.replace('mailto:', '').split('?')[0] : '');
+    const isSavedSelected = savedJobs.includes(selectedJob.id);
+
+    const detectedSoftware = [];
+    const softwareNames = ['AutoCAD', 'Civil 3D', 'Revit', 'BIM', 'S10', 'Primavera P6', 'SAP2000', 'ETABS', 'ArcGIS', 'QGIS', 'WaterCAD', 'Power BI', 'SAP', 'Python', 'SQL', 'SolidWorks', 'CONCAR'];
+    const fullText = `${selectedJob.title} ${selectedJob.description} ${selectedJob.requirements || ''} ${selectedJob.responsibilities || ''} ${(selectedJob.tags || []).join(' ')} ${(selectedJob.tools || []).join(' ')}`.toLowerCase();
+    for (const sw of softwareNames) {
+      if (fullText.includes(sw.toLowerCase()) && !detectedSoftware.includes(sw)) {
+        detectedSoftware.push(sw);
+      }
+    }
+
+    let reqList = [];
+    if (selectedJob.requirements) {
+      reqList = selectedJob.requirements
+        .split('\n')
+        .map(r => r.replace(/^[•\-\*]\s*/, '').trim())
+        .filter(r => r.length > 0);
+    } else if (selectedJob.description && selectedJob.description.includes('Requisitos:')) {
+      const parts = selectedJob.description.split('Requisitos:');
+      reqList = parts[1]
+        .split('\n')
+        .map(r => r.replace(/^[•\-\*]\s*/, '').trim())
+        .filter(r => r.length > 0);
+    }
+
+    const handleApplySubmit = async (e) => {
+      e.preventDefault();
+      if (!applyForm.name.trim() || !applyForm.phone.trim() || !applyForm.email.trim() || !applyForm.file) {
+        setApplyError('Por favor completa todos los campos obligatorios (*) y adjunta tu archivo de CV.');
+        return;
+      }
+
+      if (applyForm.file.size > 3 * 1024 * 1024) {
+        setApplyError('El archivo del CV supera el límite de 3 MB. Por favor adjunta un PDF o Word más liviano.');
+        return;
+      }
+
+      setIsApplying(true);
+      setApplyError('');
+
+      const toBase64 = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => {
+          const res = reader.result;
+          resolve(typeof res === 'string' && res.includes(',') ? res.split(',')[1] : res);
+        };
+        reader.onerror = (error) => reject(error);
+      });
+
+      const recordSubmission = () => {
+        const newRecord = {
+          date: new Date().toLocaleDateString('es-PE'),
+          time: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+          name: applyForm.name.trim(),
+          phone: applyForm.phone.trim(),
+          email: applyForm.email.trim(),
+          fileName: applyForm.file?.name
+        };
+        const updated = {
+          ...appliedJobs,
+          [selectedJob.id]: newRecord
+        };
+        setAppliedJobs(updated);
+        try {
+          localStorage.setItem('chamba_applied_jobs', JSON.stringify(updated));
+        } catch (err) {}
+      };
+
+      try {
+        const base64File = await toBase64(applyForm.file);
+        const apiRes = await fetch('/api/send-cv', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            name: applyForm.name.trim(),
+            phone: applyForm.phone.trim(),
+            email: applyForm.email.trim(),
+            message: applyForm.message.trim(),
+            jobTitle: selectedJob.title,
+            company: selectedJob.company,
+            targetEmail: targetEmail || 'copinsa.ingenieros@gmail.com',
+            fileName: applyForm.file?.name,
+            fileBase64: base64File
+          })
+        });
+
+        if (apiRes.ok) {
+          recordSubmission();
+          setApplySuccess(true);
+          return;
+        } else {
+          console.warn('Servidor respondió status:', apiRes.status);
+        }
+      } catch (serverErr) {
+        console.warn('API interna no disponible en este entorno, aplicando respaldo:', serverErr);
+      }
+
+      const destination = 'todoventasperu@outlook.com.pe';
+      const formData = new FormData();
+      formData.append('Nombre del Postulante', applyForm.name.trim());
+      formData.append('Telefono o WhatsApp', applyForm.phone.trim());
+      formData.append('Correo Electronico', applyForm.email.trim());
+      formData.append('Puesto al que postula', selectedJob.title);
+      formData.append('Empresa Destino', selectedJob.company);
+      formData.append('Correo Oficial de la Empresa', targetEmail || 'copinsa.ingenieros@gmail.com');
+      formData.append('Fecha y Hora de Envio', new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }));
+      formData.append('Mensaje de Presentacion', applyForm.message.trim() || 'Sin mensaje adicional');
+      formData.append('Curriculum Vitae', applyForm.file);
+      formData.append('_subject', `[Vakania] Nueva Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()} (${selectedJob.company})`);
+      formData.append('_replyto', applyForm.email.trim());
+      formData.append('_captcha', 'false');
+      formData.append('_template', 'table');
+
+      try {
+        const res = await fetch(`https://formsubmit.co/ajax/${destination}`, {
+          method: 'POST',
+          headers: { 'Accept': 'application/json' },
+          body: formData
+        });
+
+        if (res.ok) {
+          recordSubmission();
+          setApplySuccess(true);
+        } else {
+          throw new Error('Respuesta no exitosa');
+        }
+      } catch (err) {
+        console.warn('Fallback to form submit for CV:', err);
+        try {
+          const form = document.createElement('form');
+          form.method = 'POST';
+          form.action = `https://formsubmit.co/${destination}`;
+          form.enctype = 'multipart/form-data';
+          form.target = '_blank';
+          for (const [key, val] of formData.entries()) {
+            const input = document.createElement('input');
+            input.type = (val instanceof File) ? 'file' : 'hidden';
+            input.name = key;
+            if (!(val instanceof File)) input.value = val;
+            form.appendChild(input);
+          }
+          document.body.appendChild(form);
+          form.submit();
+          document.body.removeChild(form);
+          recordSubmission();
+          setApplySuccess(true);
+        } catch (formErr) {
+          setApplyError('Hubo una demora de red. También puedes enviar tu CV directamente haciendo clic abajo en enviar por correo.');
+        }
+      } finally {
+        setIsApplying(false);
+      }
+    };
+
+    const mailtoApplyUrl = `mailto:${targetEmail || 'copinsa.ingenieros@gmail.com'}?cc=todoventasperu@outlook.com.pe&subject=Postulaci%C3%B3n%20para%20${encodeURIComponent(selectedJob.title)}%20-%20${encodeURIComponent(applyForm.name || 'Candidato')}&body=Estimado%20equipo%20de%20selecci%C3%B3n%20de%20${encodeURIComponent(selectedJob.company)},%0A%0AMe%20pongo%20en%20contacto%20para%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20publicado%20en%20Vakania.%0A%0AMis%20datos%20de%20contacto:%0A-%20Nombres:%20${encodeURIComponent(applyForm.name || '')}%0A-%20Tel%C3%A9fono%20/%20WhatsApp:%20${encodeURIComponent(applyForm.phone || '')}%0A-%20Correo:%20${encodeURIComponent(applyForm.email || '')}%0A%0A${encodeURIComponent(applyForm.message ? 'Presentación:\n' + applyForm.message + '\n\n' : '')}Adjunto%20mi%20Curr%C3%ADculum%20Vitae%20a%20este%20mensaje.%0A%0AAtentamente,%0A${encodeURIComponent(applyForm.name || 'Postulante')}`;
+
+    const whatsappApplyUrl = selectedJob.employer_phone
+      ? `https://api.whatsapp.com/send?phone=${selectedJob.employer_phone}&text=Hola,%20deseo%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20en%20${encodeURIComponent(selectedJob.company)}.%20Mi%20nombre%20es%20${encodeURIComponent(applyForm.name || '')}%20y%20deseo%20adjuntar%20mi%20CV.`
+      : `https://api.whatsapp.com/send?text=Hola,%20deseo%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20en%20${encodeURIComponent(selectedJob.company)}.`;
+
+    const shareWaUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`🇵🇪 *Convocatoria Laboral en Perú*\n💼 *${selectedJob.title}*\n🏢 ${selectedJob.company}\n📍 ${selectedJob.location || 'Perú'}\n💰 ${selectedJob.salary || 'Sueldo a convenir'}\n🔗 Ver detalles y bases completas aquí: ${window.location.origin}/?id=${encodeURIComponent(selectedJob.id)}`)}`;
+    const cvSectionId = isMobile ? 'inline-cv-form-mobile' : 'inline-cv-form-desktop';
+    const cvInputId = isMobile ? 'cv-upload-input-mobile' : 'cv-upload-input-desktop';
+
+    return (
+      <div className="flex flex-col">
+        {/* Cabecera fija estilo Indeed dentro del panel */}
+        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-200 p-4 sm:p-6 space-y-3">
+          {isMobile && (
+            <div className="flex items-center justify-between pb-1">
+              <button
+                type="button"
+                onClick={() => setShowMobileDetail(false)}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg border border-blue-200 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Volver a resultados</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMobileDetail(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 bg-slate-100 rounded-full cursor-pointer"
+                aria-label="Cerrar detalle"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-snug break-words">
+              {selectedJob.title}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-slate-800 flex items-center gap-1">
+                <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>{selectedJob.company}</span>
+              </span>
+              <span className="text-slate-300">•</span>
+              <span className="text-slate-600">{selectedJob.location || 'Perú'}</span>
+              {selectedJob.source && (
+                <>
+                  <span className="text-slate-300">•</span>
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                    {selectedJob.source}
+                  </span>
+                </>
+              )}
+            </div>
+            {(selectedJob.salary || selectedJob.contract_type) && (
+              <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                {[selectedJob.salary, selectedJob.contract_type].filter(Boolean).join(' • ')}
+              </p>
+            )}
+          </div>
+
+          {/* Barra superior de acciones rápidas (Igual que Indeed) */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {isDirect ? (
+              <button
+                type="button"
+                onClick={() => {
+                  document.getElementById(cvSectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all active:scale-95 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>{hasAppliedSelected ? 'CV Enviado — Ver estado' : 'Postular con CV ahora'}</span>
+              </button>
+            ) : (
+              <a
+                href={selectedJob.apply_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackJobClick(selectedJob.id || selectedJob.title)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all active:scale-95"
+              >
+                <span>Ir a Postular en la Web Oficial</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
+
+            <button
+              type="button"
+              onClick={() => toggleSaveJob(selectedJob.id)}
+              title={isSavedSelected ? 'Quitar de guardados' : 'Guardar vacante'}
+              className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                isSavedSelected
+                  ? 'bg-amber-50 text-amber-600 border-amber-300'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200'
+              }`}
+            >
+              {isSavedSelected ? <BookmarkCheck className="w-4 h-4 text-amber-500" /> : <Bookmark className="w-4 h-4" />}
+            </button>
+
+            <a
+              href={shareWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Compartir por WhatsApp"
+              className="p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => handleCopyLink(selectedJob)}
+              title="Copiar enlace directo"
+              className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 transition-colors cursor-pointer"
+            >
+              {copiedId === selectedJob.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Cuerpo desplazable con detalles y descripción completa */}
+        <div className="p-4 sm:p-6 space-y-6 text-slate-700 text-xs sm:text-sm">
+          {/* Detalles del empleo */}
+          <div className="space-y-3 border-b border-slate-100 pb-5">
+            <h3 className="font-black text-base text-slate-900">Detalles del empleo</h3>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
+                <DollarSign className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{selectedJob.salary || 'Sueldo a convenir'}</span>
+              </span>
+              {selectedJob.contract_type && (
+                <span className="flex items-center gap-1.5 text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-medium">
+                  <Briefcase className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>{selectedJob.contract_type}</span>
+                </span>
+              )}
+              <span className="flex items-center gap-1.5 text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-medium">
+                <MapPin className="w-4 h-4 text-slate-500 shrink-0" />
+                <span>{selectedJob.location || 'Perú'}</span>
+              </span>
+              <span className="flex items-center gap-1.5 text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-medium">
+                <Clock className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>Pub: {formatDate(selectedJob.published_at, selectedJob.published_relative)}</span>
+              </span>
+              {selectedJob.expires_at && (
+                <span className="flex items-center gap-1.5 text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 font-semibold">
+                  <span>⏳ Cierre: {selectedJob.expires_at}</span>
+                </span>
+              )}
+            </div>
+
+            {Array.isArray(selectedJob.highlights) && selectedJob.highlights.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {selectedJob.highlights.map((h) => (
+                  <span key={h} className="text-[11px] font-semibold bg-slate-50 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200">
+                    {h}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Descripción completa del empleo */}
+          <div className="space-y-2.5">
+            <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-blue-600" />
+              <span>Descripción completa del empleo</span>
+            </h3>
+            <div className="bg-slate-50/80 p-4 rounded-xl border border-slate-200 space-y-2 leading-relaxed">
+              <p className="whitespace-pre-line text-slate-700 break-words">
+                {selectedJob.responsibilities || selectedJob.description?.split('Requisitos:')[0] || selectedJob.description}
+              </p>
+              {jobDetailLoading && (
+                <div className="flex items-center gap-2 text-xs text-blue-600 font-semibold pt-2 border-t border-slate-200/70">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Cargando descripción y requisitos completos desde la oferta oficial...</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Requisitos */}
+          {reqList.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="font-black text-base text-slate-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Requisitos</span>
+              </h3>
+              <div className="bg-slate-50/80 p-4 rounded-xl border border-slate-200 space-y-2">
+                {reqList.map((req, idx) => (
+                  <div key={idx} className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <span className="text-slate-700 font-medium break-words">{req}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Programas y Herramientas */}
+          {detectedSoftware.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                <span>💻</span>
+                <span>Programas y Herramientas</span>
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {detectedSoftware.map((sw) => (
+                  <button
+                    key={sw}
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm(sw);
+                      if (isMobile) setShowMobileDetail(false);
+                    }}
+                    className="px-3 py-1 rounded-lg text-xs font-black bg-blue-50 text-blue-800 hover:bg-blue-600 hover:text-white border border-blue-200 transition-colors cursor-pointer"
+                  >
+                    {sw}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Formulario Directo con CV (inline) o Bloque Postular Externo */}
+          {isDirect ? (
+            <div id={cvSectionId} className="bg-gradient-to-br from-blue-50/60 via-slate-50 to-indigo-50/40 border-2 border-blue-200 rounded-2xl p-4 sm:p-5 space-y-4">
+              {hasAppliedSelected && !applySuccess ? (
+                <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 text-center space-y-3">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                  <h4 className="text-base font-black text-slate-900">¡Ya enviaste tu CV a esta vacante!</h4>
+                  <p className="text-xs text-slate-600">
+                    Enviado el {appliedJobs[selectedJob.id]?.date} a las {appliedJobs[selectedJob.id]?.time} ({appliedJobs[selectedJob.id]?.fileName || 'CV.pdf'}).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('¿Deseas reenviar una versión actualizada de tu CV para esta vacante?')) {
+                        const updated = { ...appliedJobs };
+                        delete updated[selectedJob.id];
+                        setAppliedJobs(updated);
+                        try { localStorage.setItem('chamba_applied_jobs', JSON.stringify(updated)); } catch (e) {}
+                      }
+                    }}
+                    className="text-xs text-blue-700 underline font-semibold cursor-pointer"
+                  >
+                    ¿Deseas reenviar un CV actualizado? Haz clic aquí
+                  </button>
+                </div>
+              ) : applySuccess ? (
+                <div className="text-center py-4 space-y-3">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                  <h4 className="text-lg font-black text-slate-900">¡Postulación Enviada con Éxito!</h4>
+                  <p className="text-xs text-slate-600">
+                    Tu CV (<strong>{applyForm.file?.name}</strong>) fue enviado a <strong>{selectedJob.company}</strong>.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <a
+                      href={mailtoApplyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Enviar también por correo</span>
+                    </a>
+                    <a
+                      href={whatsappApplyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleApplySubmit} className="space-y-3.5">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                      <Send className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="font-black text-slate-900 text-sm sm:text-base">Postular Directamente con tu CV</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Se enviará a <strong>{selectedJob.company}</strong> ({targetEmail || 'correo corporativo'}).
+                      </p>
+                    </div>
+                  </div>
+
+                  {applyError && (
+                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{applyError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Nombres completos: <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ej. Juan Carlos Pérez Quispe"
+                        value={applyForm.name}
+                        onChange={(e) => setApplyForm({ ...applyForm, name: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Teléfono / WhatsApp: <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        placeholder="Ej. 987654321"
+                        value={applyForm.phone}
+                        onChange={(e) => setApplyForm({ ...applyForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Tu Correo Electrónico: <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="Ej. mi.correo@gmail.com"
+                      value={applyForm.email}
+                      onChange={(e) => setApplyForm({ ...applyForm, email: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Adjuntar Currículum Vitae (PDF o Word, máx. 3 MB) <span className="text-red-500">*</span>
+                    </label>
+                    <div className={`relative border-2 border-dashed rounded-xl p-3.5 text-center transition-all ${
+                      applyForm.file ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-300 hover:border-blue-500 bg-white'
+                    }`}>
+                      <input
+                        type="file"
+                        id={cvInputId}
+                        accept=".pdf,.doc,.docx"
+                        required
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            setApplyForm({ ...applyForm, file: e.target.files[0] });
+                            setApplyError('');
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      />
+                      {applyForm.file ? (
+                        <div className="flex items-center justify-between gap-2 text-left">
+                          <span className="text-xs font-bold text-slate-900 truncate">{applyForm.file.name}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setApplyForm({ ...applyForm, file: null });
+                            }}
+                            className="text-xs text-rose-600 font-semibold px-2 py-0.5 rounded bg-rose-50 border border-rose-200 cursor-pointer shrink-0"
+                          >
+                            Cambiar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1 pointer-events-none">
+                          <Upload className="w-6 h-6 mx-auto text-blue-600" />
+                          <p className="text-xs font-bold text-slate-800">Haz clic o arrastra tu CV (.pdf, .docx, .doc)</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Presentación breve (Opcional):</label>
+                    <textarea
+                      rows="2"
+                      placeholder="Ej. Cuento con experiencia en el puesto y disponibilidad inmediata..."
+                      value={applyForm.message}
+                      onChange={(e) => setApplyForm({ ...applyForm, message: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white resize-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isApplying}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-black text-xs sm:text-sm shadow-md transition-all cursor-pointer"
+                  >
+                    {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>{isApplying ? `Enviando tu CV a ${selectedJob.company}...` : 'Enviar Postulación con CV'}</span>
+                  </button>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                    <span>• Envío directo y respaldado</span>
+                    <a href={mailtoApplyUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-1">
+                      <Mail className="w-3 h-3" />
+                      <span>Abrir en mi correo</span>
+                    </a>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : (
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-200 uppercase">
+                  Fuente Oficial: {selectedJob.source || 'Convocatoria Externa'}
+                </span>
+                <p className="text-xs text-slate-600">
+                  Esta vacante se gestiona en la plataforma oficial de <strong>{selectedJob.company}</strong>.
+                </p>
+              </div>
+              <a
+                href={selectedJob.apply_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackJobClick(selectedJob.id || selectedJob.title)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl shadow-sm transition-all shrink-0"
+              >
+                <span>Ir a Postular en la Web Oficial</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          )}
+
+          {isMobile && (
+            <div className="pt-2 pb-4 text-center">
+              <button
+                type="button"
+                onClick={() => setShowMobileDetail(false)}
+                className="w-full py-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
+              >
+                ← Volver a todas las ofertas
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 overflow-x-hidden">
       
       {/* 1. Barra superior de navegación (Diseño Dark Moderno con Icono Oficial) */}
       <header className="sticky top-0 z-30 bg-[#0B1528]/95 backdrop-blur-md border-b border-slate-800 shadow-md">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           
           {/* Logo con el icono oficial y marca Vakania */}
           <div className="flex items-center gap-3">
@@ -1372,8 +2034,8 @@ export default function App() {
         </div>
       </section>
 
-      {/* 3. Contenido Principal */}
-      <main className="max-w-5xl mx-auto px-4 py-8 flex-1 w-full">
+      {/* 3. Contenido Principal (Ancho amplio tipo Indeed) */}
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-8 flex-1 w-full">
         {/* Barra de estado y contador de resultados */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-3 border-b border-slate-200 mb-6">
           <div className="flex flex-wrap items-center gap-2">
@@ -1531,312 +2193,202 @@ export default function App() {
           </div>
         )}
 
-        {/* Listado de Tarjetas de Empleo (El marcado JobPosting JSON-LD completo se inyecta al abrir oferta con ?id=) */}
-        <div className="space-y-4">
-          {displayedJobs.map((job) => {
-            const isPublicSector = isPublicSectorJob(job);
-            const isCip = (job.source || '').includes('CIP');
-            const isCal = (job.source || '').includes('CAL');
-            const isCmp = (job.source || '').includes('CMP');
-            const isSaved = savedJobs.includes(job.id);
-            const isHighlighted = highlightedJobId === job.id;
-            const isFeatured = !!job.is_featured;
-            const isDirect = !!job.is_direct_apply || isFeatured || !!job.employer_email;
-            const hasApplied = isDirect && !!appliedJobs[job.id];
-            const directShareUrl = `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
+        {/* Listado Split estilo Indeed (Tarjetas compactas a la izquierda + Detalle fijo al costado en Desktop) */}
+        {!loading && !error && displayedJobs.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Columna Izquierda: Lista de tarjetas de empleo */}
+            <div className="lg:col-span-5 space-y-3 min-w-0">
+              {displayedJobs.map((job) => {
+                const isCip = (job.source || '').includes('CIP');
+                const isCal = (job.source || '').includes('CAL');
+                const isCmp = (job.source || '').includes('CMP');
+                const isSaved = savedJobs.includes(job.id);
+                const isSelectedDesktop = selectedJob?.id === job.id;
+                const isFeatured = !!job.is_featured;
+                const isDirect = !!job.is_direct_apply || isFeatured || !!job.employer_email;
+                const hasApplied = isDirect && !!appliedJobs[job.id];
+                const directShareUrl = `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
+                const shareText = encodeURIComponent(`🇵🇪 *Oportunidad Laboral en Perú*\n💼 *${job.title}*\n🏢 ${job.company}\n📍 ${job.location || 'Perú'}\n💰 ${job.salary || 'Sueldo a convenir'}\n🔗 Ver detalles oficiales aquí: ${directShareUrl}`);
 
-            // Mensaje para compartir por WhatsApp
-            const shareText = encodeURIComponent(`🇵🇪 *Oportunidad Laboral en Perú*\n💼 *${job.title}*\n🏢 ${job.company}\n📍 ${job.location || 'Perú'}\n💰 ${job.salary || 'Sueldo a convenir'}\n🔗 Ver detalles oficiales aquí: ${directShareUrl}`);
+                const detected = [];
+                const softwareNames = ['AutoCAD', 'Civil 3D', 'Revit', 'BIM', 'S10', 'Primavera P6', 'SAP2000', 'ETABS', 'ArcGIS', 'QGIS', 'WaterCAD', 'Power BI', 'SAP', 'Python', 'SQL', 'SolidWorks', 'CONCAR'];
+                const combined = `${job.title} ${job.description} ${(job.tags || []).join(' ')} ${(job.tools || []).join(' ')}`.toLowerCase();
+                for (const sw of softwareNames) {
+                  if (combined.includes(sw.toLowerCase()) && !detected.includes(sw)) {
+                    detected.push(sw);
+                  }
+                }
 
-            return (
-              <article
-                key={job.id}
-                id={`job-${job.id}`}
-                className={`group bg-white rounded-2xl p-5 border transition-all duration-200 flex flex-col md:flex-row md:items-center justify-between gap-5 relative ${
-                  isHighlighted 
-                    ? 'ring-2 ring-blue-600 border-blue-500 bg-blue-50/20 shadow-lg' 
-                    : isFeatured
-                    ? 'border-amber-400 bg-gradient-to-r from-amber-50/50 via-white to-amber-50/20 shadow-md ring-1 ring-amber-300'
-                    : 'border-slate-200 hover:border-blue-500 hover:shadow-md'
-                }`}
-              >
-                {/* Columna Izquierda: Información de la vacante */}
-                <div className="space-y-2.5 flex-1 min-w-0">
-                  
-                  {/* Encabezado: Empresa, Sector y Código oficial */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Badge de Empresa */}
-                    <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200/80">
-                      <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span className="truncate max-w-[240px]">{job.company}</span>
-                    </span>
-
-                    {/* Badge de Destacada en el TOP */}
-                    {isFeatured && (
-                      <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300 flex items-center gap-1 shadow-2xs">
-                        <Sparkles className="w-3 h-3 text-amber-600" />
-                        <span>⭐ Destacada en el TOP</span>
-                      </span>
-                    )}
-
-                    {/* Badge de Postulación Directa con CV */}
-                    {isDirect && !hasApplied && (
-                      <span className="text-[11px] font-bold text-blue-900 bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-300 flex items-center gap-1 shadow-2xs">
-                        <FileText className="w-3 h-3 text-blue-600" />
-                        <span>📄 Postulación Directa con CV</span>
-                      </span>
-                    )}
-
-                    {/* Badge de CV Ya Enviado por esta Persona / IP */}
-                    {hasApplied && (
-                      <span className="text-[11px] font-bold text-emerald-900 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>✅ CV Enviado ({appliedJobs[job.id].date})</span>
-                      </span>
-                    )}
-
-                    {/* Badge de Sector */}
-                    {job.sector && (
-                      <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">
-                        {job.sector}
-                      </span>
-                    )}
-
-                    {/* Código oficial si es convocatoria pública (ej. DL 728 / CAS) */}
-                    {job.code && (
-                      <span className="text-[11px] font-mono font-semibold text-blue-800 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                        {job.code}
-                      </span>
-                    )}
-
-                    {/* Distintivos Profesionales */}
-                    {isCip && (
-                      <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                        👷 Colegio de Ingenieros (CIP)
-                      </span>
-                    )}
-                    {isCal && (
-                      <span className="text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                        ⚖️ Colegio de Abogados (CAL)
-                      </span>
-                    )}
-                    {isCmp && (
-                      <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                        🩺 Colegio Médico (CMP)
-                      </span>
-                    )}
-
-                    {/* Badge de Vigencia Oficial */}
-                    {(() => {
-                      const todayStr = new Date().toISOString().split('T')[0];
-                      const isExpired = isJobExpiredNow(job, todayStr);
-                      if (isExpired) {
-                        return (
-                          <span className="text-[11px] font-bold text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                            <span>Finalizada</span>
+                return (
+                  <article
+                    key={job.id}
+                    id={`job-${job.id}`}
+                    onClick={() => handleOpenJob(job)}
+                    className={`group bg-white rounded-2xl p-4 sm:p-5 border transition-all duration-150 cursor-pointer space-y-2.5 min-w-0 overflow-hidden ${
+                      isSelectedDesktop
+                        ? 'border-blue-600 lg:ring-2 lg:ring-blue-100 lg:bg-blue-50/15 shadow-md'
+                        : isFeatured
+                        ? 'border-amber-400 bg-gradient-to-r from-amber-50/50 via-white to-amber-50/20 shadow-sm'
+                        : 'border-slate-200 hover:border-blue-400 hover:shadow-md'
+                    }`}
+                  >
+                    {/* Fila superior: Badges clave + Guardar/Compartir */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {isFeatured && (
+                          <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
+                            ⭐ Destacada
                           </span>
-                        );
-                      }
-                      if (job.expires_at) {
-                        return (
-                          <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                            <span>🟢 Vigente hasta {job.expires_at}</span>
+                        )}
+                        {isDirect && !hasApplied && (
+                          <span className="text-[11px] font-bold text-blue-900 bg-blue-100 px-2 py-0.5 rounded-full border border-blue-200">
+                            📄 Postula directo con CV
                           </span>
-                        );
-                      }
-                      return (
-                        <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                          <span>🟢 Vigente</span>
-                        </span>
-                      );
-                    })()}
-                  </div>
+                        )}
+                        {hasApplied && (
+                          <span className="text-[11px] font-bold text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                            ✅ CV Enviado
+                          </span>
+                        )}
+                        {!isFeatured && !isDirect && job.sector && (
+                          <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full truncate max-w-[180px]">
+                            {job.sector}
+                          </span>
+                        )}
+                        {job.code && (
+                          <span className="text-[10.5px] font-mono font-semibold text-blue-800 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 truncate max-w-[130px]">
+                            {job.code}
+                          </span>
+                        )}
+                        {isCip && <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">👷 CIP</span>}
+                        {isCal && <span className="text-[11px] font-semibold text-purple-800 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">⚖️ CAL</span>}
+                        {isCmp && <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">🩺 CMP</span>}
+                      </div>
 
-                  {/* Título Exacto del Puesto */}
-                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors leading-snug">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenJob(job)}
-                      className="hover:underline text-left cursor-pointer transition-colors"
-                    >
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => toggleSaveJob(job.id)}
+                          title={isSaved ? 'Quitar de guardados' : 'Guardar empleo'}
+                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                            isSaved ? 'bg-amber-50 text-amber-600 border-amber-300' : 'text-slate-400 hover:bg-slate-100 border-transparent'
+                          }`}
+                        >
+                          {isSaved ? <BookmarkCheck className="w-4 h-4 text-amber-500" /> : <Bookmark className="w-4 h-4" />}
+                        </button>
+                        <a
+                          href={`https://api.whatsapp.com/send?text=${shareText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Compartir por WhatsApp"
+                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyLink(job)}
+                          title="Copiar enlace"
+                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          {copiedId === job.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Título exacto del puesto */}
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 group-hover:text-blue-700 transition-colors leading-snug break-words">
                       {job.title}
-                    </button>
-                  </h3>
+                    </h3>
 
-                  {/* Descripción o Requisitos resumidos */}
-                  {job.description && (
-                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                      {job.description}
-                    </p>
-                  )}
+                    {/* Empresa y Ubicación (Estilo limpio Indeed) */}
+                    <div className="text-xs text-slate-600 space-y-0.5">
+                      <p className="font-bold text-slate-800 truncate">{job.company}</p>
+                      <p className="flex items-center gap-1 text-slate-500">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{job.location || 'Perú'}</span>
+                      </p>
+                    </div>
 
-                  {/* Metadatos: Ubicación, Sueldo, Fecha */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 pt-1">
-                    <span className="flex items-center gap-1 font-medium text-slate-700">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>{job.location}</span>
-                    </span>
-
-                    {job.salary && (
-                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        <DollarSign className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>{job.salary}</span>
-                      </span>
-                    )}
-
-                    {job.contract_type && (
-                      <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                        {job.contract_type}
-                      </span>
-                    )}
-
-                    <span className="flex items-center gap-1 text-slate-500 font-medium">
-                      <Clock className="w-3.5 h-3.5 shrink-0 text-blue-500" />
-                      <span>Pub: {formatDate(job.published_at, job.published_relative)}</span>
-                    </span>
-
-                    {job.expires_at && (
-                      <span className="text-amber-800 font-medium bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                        ⏳ Cierre: {job.expires_at}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Badges de Programas y Software Requeridos */}
-                  {(() => {
-                    const detected = [];
-                    const softwareNames = ['AutoCAD', 'Civil 3D', 'Revit', 'BIM', 'S10', 'Primavera P6', 'SAP2000', 'ETABS', 'ArcGIS', 'QGIS', 'WaterCAD', 'Power BI', 'SAP', 'Python', 'SQL', 'SolidWorks', 'CONCAR'];
-                    const combined = `${job.title} ${job.description} ${(job.tags || []).join(' ')} ${(job.tools || []).join(' ')}`.toLowerCase();
-                    for (const sw of softwareNames) {
-                      if (combined.includes(sw.toLowerCase()) && !detected.includes(sw)) {
-                        detected.push(sw);
-                      }
-                    }
-                    if (detected.length === 0) return null;
-                    return (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-                        <span className="text-[10px] text-slate-400 font-semibold flex items-center gap-1">
-                          <span>💻</span>
-                          <span>Programas:</span>
+                    {/* Chips de Sueldo, Contrato, Fecha y Cierre */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {job.salary && (
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 max-w-full truncate">
+                          <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <span className="truncate">{job.salary}</span>
                         </span>
-                        {detected.map(tool => (
+                      )}
+                      {job.contract_type && (
+                        <span className="font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
+                          {job.contract_type}
+                        </span>
+                      )}
+                      <span className="text-slate-500 font-medium px-1.5 py-0.5">
+                        {formatDate(job.published_at, job.published_relative)}
+                      </span>
+                      {job.expires_at && (
+                        <span className="text-amber-800 font-medium bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          ⏳ Cierre: {job.expires_at}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Extracto breve de descripción */}
+                    {job.description && (
+                      <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed break-words">
+                        {job.description}
+                      </p>
+                    )}
+
+                    {/* Programas detectados */}
+                    {detected.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                        {detected.slice(0, 4).map((tool) => (
                           <button
                             key={tool}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSearchTerm(tool);
-                              window.scrollTo({ top: 480, behavior: 'smooth' });
-                            }}
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200 transition-colors cursor-pointer shadow-2xs"
-                            title={`Buscar todas las ofertas con ${tool}`}
+                            type="button"
+                            onClick={() => setSearchTerm(tool)}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white border border-blue-200 transition-colors cursor-pointer"
                           >
                             {tool}
                           </button>
                         ))}
                       </div>
-                    );
-                  })()}
-                </div>
+                    )}
 
-                {/* Columna Derecha: Acciones (Postular, WhatsApp, Guardar, Copiar) */}
-                <div className="shrink-0 flex sm:flex-col items-center justify-end gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-                  {hasApplied ? (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenJob(job)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 active:scale-95 text-emerald-900 border border-emerald-300 font-bold text-xs sm:text-sm shadow-sm transition-all text-center cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                      <span>CV Enviado</span>
-                    </button>
-                  ) : isDirect ? (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenJob(job)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-600/25 transition-all text-center cursor-pointer"
-                    >
-                      <FileText className="w-4 h-4" />
-                      <span>Postular con CV</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenJob(job)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-sm shadow-blue-600/20 transition-all text-center cursor-pointer"
-                    >
-                      <FileText className="w-4 h-4" />
-                      <span>Ver Detalles y Requisitos</span>
-                    </button>
-                  )}
+                    {/* Indicador claro solo en móvil para abrir detalle */}
+                    <div className="lg:hidden pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-blue-600">
+                      <span>{isDirect ? 'Postular directo con CV' : 'Ver descripción completa y requisitos'}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  </article>
+                );
+              })}
 
+              {/* Botón de Paginación Progresiva ("Mostrar más ofertas") */}
+              {filteredJobs.length > visibleCount && (
+                <div className="pt-4 pb-2 text-center">
                   <button
                     type="button"
-                    onClick={() => handleOpenJob(job)}
-                    className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
+                    onClick={() => setVisibleCount((prev) => prev + 30)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm shadow-sm border border-slate-200 hover:border-blue-400 transition-all active:scale-95 cursor-pointer"
                   >
-                    <span>{isDirect ? 'Ver detalles de vacante' : 'Convocatoria y bases'}</span>
-                    <ChevronRight className="w-3 h-3" />
+                    <span>Mostrar más ofertas ({displayedJobs.length} de {filteredJobs.length})</span>
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
                   </button>
-
-                  {/* Acciones Rápidas: WhatsApp, Guardar y Copiar */}
-                  <div className="flex items-center gap-1.5 w-full justify-center">
-                    {/* Botón WhatsApp */}
-                    <a
-                      href={`https://api.whatsapp.com/send?text=${shareText}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Compartir por WhatsApp"
-                      className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 border border-emerald-200 transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                    </a>
-
-                    {/* Botón Guardar / Favoritos */}
-                    <button
-                      onClick={() => toggleSaveJob(job.id)}
-                      title={isSaved ? "Quitar de guardados" : "Guardar empleo"}
-                      className={`p-1.5 rounded-lg border transition-colors ${
-                        isSaved ? 'bg-amber-50 text-amber-600 border-amber-300' : 'text-slate-400 hover:bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      {isSaved ? <BookmarkCheck className="w-4 h-4 text-amber-500" /> : <Bookmark className="w-4 h-4" />}
-                    </button>
-
-                    {/* Botón Copiar Enlace */}
-                    <button
-                      onClick={() => handleCopyLink(job)}
-                      title="Copiar enlace de postulación"
-                      className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-50 border border-slate-200 transition-colors"
-                    >
-                      {copiedId === job.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
-                    </button>
-                  </div>
-
-                  <span className="text-[10px] text-slate-400 text-center block">
-                    {isCip ? 'Bases en PDF oficial' : 'Portal oficial de la entidad'}
-                  </span>
                 </div>
-              </article>
-            );
-          })}
-        </div>
+              )}
+            </div>
 
-        {/* Botón de Paginación Progresiva ("Cargar Más Ofertas") */}
-        {!loading && filteredJobs.length > visibleCount && (
-          <div className="pt-8 pb-4 text-center">
-            <button
-              onClick={() => setVisibleCount((prev) => prev + 30)}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm shadow-md border border-slate-200 hover:border-blue-400 transition-all active:scale-95"
-            >
-              <span>Mostrar más ofertas</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-semibold">
-                Mostrando {displayedJobs.length} de {filteredJobs.length}
-              </span>
-              <ChevronRight className="w-4 h-4 text-slate-400" />
-            </button>
+            {/* Columna Derecha Desktop: Detalle completo al costado sin ventanas emergentes */}
+            {selectedJob && (
+              <aside
+                ref={detailPanelRef}
+                className="hidden lg:block lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-lg sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto"
+              >
+                {renderJobDetailPanel({ isMobile: false })}
+              </aside>
+            )}
           </div>
         )}
         {/* 3.1 Directorio Rápido por Regiones y Departamentos (SEO y Accesibilidad) */}
@@ -2441,686 +2993,16 @@ ${planType === 'GRATIS_15' ? '• Plan: 1ra Vacante 100% GRATIS (15 días en el 
         );
       })()}
 
-      {/* 4.1 Modal Profesional de Detalle de Empleo y Postulación Directa con CV */}
-      {selectedJob && (() => {
-        const isDirect = !!selectedJob.is_direct_apply || !!selectedJob.is_featured || !!selectedJob.employer_email;
-        const hasAppliedSelected = isDirect && !!appliedJobs[selectedJob.id];
-        const targetEmail = selectedJob.employer_email || (selectedJob.apply_url && selectedJob.apply_url.startsWith('mailto:') ? selectedJob.apply_url.replace('mailto:', '').split('?')[0] : '');
-        
-        // Detección de programas en el detalle
-        const detectedSoftware = [];
-        const softwareNames = ['AutoCAD', 'Civil 3D', 'Revit', 'BIM', 'S10', 'Primavera P6', 'SAP2000', 'ETABS', 'ArcGIS', 'QGIS', 'WaterCAD', 'Power BI', 'SAP', 'Python', 'SQL', 'SolidWorks', 'CONCAR'];
-        const fullText = `${selectedJob.title} ${selectedJob.description} ${selectedJob.requirements || ''} ${selectedJob.responsibilities || ''} ${(selectedJob.tags || []).join(' ')} ${(selectedJob.tools || []).join(' ')}`.toLowerCase();
-        for (const sw of softwareNames) {
-          if (fullText.includes(sw.toLowerCase()) && !detectedSoftware.includes(sw)) {
-            detectedSoftware.push(sw);
-          }
-        }
-
-        // Requisitos formateados en lista
-        let reqList = [];
-        if (selectedJob.requirements) {
-          reqList = selectedJob.requirements
-            .split('\n')
-            .map(r => r.replace(/^[•\-\*]\s*/, '').trim())
-            .filter(r => r.length > 0);
-        } else if (selectedJob.description && selectedJob.description.includes('Requisitos:')) {
-          const parts = selectedJob.description.split('Requisitos:');
-          reqList = parts[1]
-            .split('\n')
-            .map(r => r.replace(/^[•\-\*]\s*/, '').trim())
-            .filter(r => r.length > 0);
-        }
-
-        // Manejador del envío del CV
-        const handleApplySubmit = async (e) => {
-          e.preventDefault();
-          if (!applyForm.name.trim() || !applyForm.phone.trim() || !applyForm.email.trim() || !applyForm.file) {
-            setApplyError('Por favor completa todos los campos obligatorios (*) y adjunta tu archivo de CV.');
-            return;
-          }
-
-          if (applyForm.file.size > 3 * 1024 * 1024) {
-            setApplyError('El archivo del CV supera el límite de 3 MB. Por favor adjunta un PDF o Word más liviano.');
-            return;
-          }
-
-          setIsApplying(true);
-          setApplyError('');
-
-          // Helper para convertir el archivo de CV a base64 para envío al servidor Vercel
-          const toBase64 = (file) => new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = () => {
-              const res = reader.result;
-              resolve(typeof res === 'string' && res.includes(',') ? res.split(',')[1] : res);
-            };
-            reader.onerror = (error) => reject(error);
-          });
-
-          const recordSubmission = () => {
-            const newRecord = {
-              date: new Date().toLocaleDateString('es-PE'),
-              time: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
-              name: applyForm.name.trim(),
-              phone: applyForm.phone.trim(),
-              email: applyForm.email.trim(),
-              fileName: applyForm.file?.name
-            };
-            const updated = {
-              ...appliedJobs,
-              [selectedJob.id]: newRecord
-            };
-            setAppliedJobs(updated);
-            try {
-              localStorage.setItem('chamba_applied_jobs', JSON.stringify(updated));
-            } catch (err) {}
-          };
-
-          try {
-            // 1. Intentar envío automático a través de la API Serverless propia de Vakania (/api/send-cv)
-            const base64File = await toBase64(applyForm.file);
-            const apiRes = await fetch('/api/send-cv', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json'
-              },
-              body: JSON.stringify({
-                name: applyForm.name.trim(),
-                phone: applyForm.phone.trim(),
-                email: applyForm.email.trim(),
-                message: applyForm.message.trim(),
-                jobTitle: selectedJob.title,
-                company: selectedJob.company,
-                targetEmail: targetEmail || 'copinsa.ingenieros@gmail.com',
-                fileName: applyForm.file?.name,
-                fileBase64: base64File
-              })
-            });
-
-            if (apiRes.ok) {
-              recordSubmission();
-              setApplySuccess(true);
-              return;
-            } else {
-              console.warn('Servidor respondió status:', apiRes.status);
-            }
-          } catch (serverErr) {
-            console.warn('API interna no disponible en este entorno, aplicando respaldo:', serverErr);
-          }
-
-          // 2. Respaldo por FormSubmit a todoventasperu@outlook.com.pe en caso de falla del servidor
-          const destination = 'todoventasperu@outlook.com.pe';
-          const formData = new FormData();
-          formData.append('Nombre del Postulante', applyForm.name.trim());
-          formData.append('Telefono o WhatsApp', applyForm.phone.trim());
-          formData.append('Correo Electronico', applyForm.email.trim());
-          formData.append('Puesto al que postula', selectedJob.title);
-          formData.append('Empresa Destino', selectedJob.company);
-          formData.append('Correo Oficial de la Empresa', targetEmail || 'copinsa.ingenieros@gmail.com');
-          formData.append('Fecha y Hora de Envio', new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' }));
-          formData.append('Mensaje de Presentacion', applyForm.message.trim() || 'Sin mensaje adicional');
-          formData.append('Curriculum Vitae', applyForm.file);
-          formData.append('_subject', `[Vakania] Nueva Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()} (${selectedJob.company})`);
-          formData.append('_replyto', applyForm.email.trim());
-          formData.append('_captcha', 'false');
-          formData.append('_template', 'table');
-
-          try {
-            const res = await fetch(`https://formsubmit.co/ajax/${destination}`, {
-              method: 'POST',
-              headers: {
-                'Accept': 'application/json'
-              },
-              body: formData
-            });
-
-            if (res.ok) {
-              recordSubmission();
-              setApplySuccess(true);
-            } else {
-              throw new Error('Respuesta no exitosa');
-            }
-          } catch (err) {
-            console.warn("Fallback to form submit for CV:", err);
-            try {
-              const form = document.createElement("form");
-              form.method = "POST";
-              form.action = `https://formsubmit.co/${destination}`;
-              form.enctype = "multipart/form-data";
-              form.target = "_blank";
-              for (const [key, val] of formData.entries()) {
-                const input = document.createElement("input");
-                input.type = (val instanceof File) ? "file" : "hidden";
-                input.name = key;
-                if (!(val instanceof File)) input.value = val;
-                form.appendChild(input);
-              }
-              document.body.appendChild(form);
-              form.submit();
-              document.body.removeChild(form);
-              recordSubmission();
-              setApplySuccess(true);
-            } catch (formErr) {
-              setApplyError('Hubo una demora de red. También puedes enviar tu CV directamente haciendo clic abajo en enviar por correo.');
-            }
-          } finally {
-            setIsApplying(false);
-          }
-        };
-
-        const mailtoApplyUrl = `mailto:${targetEmail || 'copinsa.ingenieros@gmail.com'}?cc=todoventasperu@outlook.com.pe&subject=Postulaci%C3%B3n%20para%20${encodeURIComponent(selectedJob.title)}%20-%20${encodeURIComponent(applyForm.name || 'Candidato')}&body=Estimado%20equipo%20de%20selecci%C3%B3n%20de%20${encodeURIComponent(selectedJob.company)},%0A%0AMe%20pongo%20en%20contacto%20para%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20publicado%20en%20el%20Portal%20Chamba%20Per%C3%BA.%0A%0AMis%20datos%20de%20contacto:%0A-%20Nombres:%20${encodeURIComponent(applyForm.name || '')}%0A-%20Tel%C3%A9fono%20/%20WhatsApp:%20${encodeURIComponent(applyForm.phone || '')}%0A-%20Correo:%20${encodeURIComponent(applyForm.email || '')}%0A%0A${encodeURIComponent(applyForm.message ? 'Presentación:\n' + applyForm.message + '\n\n' : '')}Adjunto%20mi%20Curr%C3%ADculum%20Vitae%20a%20este%20mensaje.%0A%0AAtentamente,%0A${encodeURIComponent(applyForm.name || 'Postulante')}`;
-
-        const whatsappApplyUrl = selectedJob.employer_phone 
-          ? `https://api.whatsapp.com/send?phone=${selectedJob.employer_phone}&text=Hola,%20deseo%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20en%20${encodeURIComponent(selectedJob.company)}.%20Mi%20nombre%20es%20${encodeURIComponent(applyForm.name || '')}%20y%20deseo%20adjuntar%20mi%20CV.`
-          : `https://api.whatsapp.com/send?text=Hola,%20deseo%20postular%20al%20puesto%20de%20${encodeURIComponent(selectedJob.title)}%20en%20${encodeURIComponent(selectedJob.company)}.`;
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-            <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full p-5 sm:p-8 shadow-2xl border border-slate-200 relative my-6 space-y-6 max-h-[92vh] overflow-y-auto">
-              {/* Botón Cerrar */}
-              <button
-                onClick={() => {
-                  setSelectedJob(null);
-                  setApplySuccess(false);
-                  setApplyError('');
-                }}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              {/* Encabezado del Detalle */}
-              <div className="space-y-3 pr-8">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-extrabold text-xs text-slate-800 flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-lg border border-slate-200">
-                    <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>{selectedJob.company}</span>
-                  </span>
-
-                  {isDirect && (
-                    <span className="text-xs font-bold text-amber-900 bg-amber-100 px-2.5 py-1 rounded-full border border-amber-300 flex items-center gap-1 shadow-2xs">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                      <span>⭐ Empresa Destacada Oficial</span>
-                    </span>
-                  )}
-
-                  <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Verificada en Vakania</span>
-                  </span>
-                </div>
-
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
-                  {selectedJob.title}
-                </h2>
-
-                {/* Fila de Metadatos Clave */}
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs pt-1">
-                  <span className="flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                    <DollarSign className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{selectedJob.salary || 'Sueldo a convenir'}</span>
-                  </span>
-
-                  <span className="flex items-center gap-1.5 text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-medium">
-                    <MapPin className="w-4 h-4 text-slate-500 shrink-0" />
-                    <span>{selectedJob.location || 'Perú'}</span>
-                  </span>
-
-                  {selectedJob.contract_type && (
-                    <span className="flex items-center gap-1.5 text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 font-medium">
-                      <Briefcase className="w-4 h-4 text-slate-500 shrink-0" />
-                      <span>{selectedJob.contract_type}</span>
-                    </span>
-                  )}
-
-                  {selectedJob.expires_at && (
-                    <span className="flex items-center gap-1.5 text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 font-semibold">
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Cierre: {selectedJob.expires_at}</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Contenido Detallado: Descripción y Requisitos */}
-              <div className="space-y-5 border-t border-slate-100 pt-5 text-slate-700 text-xs sm:text-sm">
-                {/* Funciones y Descripción */}
-                <div className="space-y-2">
-                  <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-blue-600" />
-                    <span>Descripción y Funciones del Puesto</span>
-                  </h3>
-                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 leading-relaxed">
-                    <p className="whitespace-pre-line text-slate-700">
-                      {selectedJob.responsibilities || selectedJob.description?.split('Requisitos:')[0] || selectedJob.description}
-                    </p>
-                    {jobDetailLoading && (
-                      <div className="flex items-center gap-2 text-xs text-blue-600 font-semibold pt-2 border-t border-slate-200/70">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Cargando funciones y requisitos completos del aviso oficial...</span>
-                      </div>
-                    )}
-                    {Array.isArray(selectedJob.highlights) && selectedJob.highlights.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200/70">
-                        {selectedJob.highlights.map((h) => (
-                          <span key={h} className="text-[11px] font-semibold bg-white text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200">
-                            {h}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Requisitos con Checks Verdes */}
-                {reqList.length > 0 && (
-                  <div className="space-y-2">
-                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Requisitos Exigidos</span>
-                    </h3>
-                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-                      {reqList.map((req, idx) => (
-                        <div key={idx} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                          <span className="text-slate-700 font-medium">{req}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Programas y Software Requerido */}
-                {detectedSoftware.length > 0 && (
-                  <div className="space-y-2">
-                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                      <span>💻</span>
-                      <span>Programas y Herramientas Técnicas Requeridas</span>
-                    </h3>
-                    <div className="flex flex-wrap gap-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                      {detectedSoftware.map(sw => (
-                        <span 
-                          key={sw}
-                          className="px-3 py-1 rounded-lg text-xs font-black bg-blue-100 text-blue-800 border border-blue-300 shadow-2xs"
-                        >
-                          {sw}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Formulario de Postulación Directa con CV o Botón Externo */}
-              {isDirect ? (
-                <div className="bg-gradient-to-br from-blue-50/60 via-slate-50 to-indigo-50/40 border-2 border-blue-200 rounded-2xl p-5 sm:p-6 space-y-4">
-                  {hasAppliedSelected && !applySuccess ? (
-                    /* Pantalla Informativa: CV Ya Enviado por esta persona / IP */
-                    <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-5 sm:p-6 text-center space-y-4 shadow-xs">
-                      <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-inner">
-                        <CheckCircle2 className="w-8 h-8 stroke-[2.5]" />
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-[11px] font-black text-emerald-800 uppercase tracking-wider bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300 shadow-2xs">
-                          Postulación Registrada
-                        </span>
-                        <h4 className="text-xl sm:text-2xl font-black text-slate-900 pt-1.5">
-                          ¡Ya enviaste tu CV a esta vacante!
-                        </h4>
-                        <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-                          Tu postulación para <strong>{selectedJob.title}</strong> fue remitida con éxito al departamento de selección de <strong>{selectedJob.company}</strong> con copia de respaldo a Vakania.
-                        </p>
-                      </div>
-
-                      <div className="bg-white p-4 rounded-xl border border-emerald-200 text-xs text-slate-700 max-w-md mx-auto text-left space-y-2 shadow-xs">
-                        <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
-                          <span className="text-slate-500 font-medium">Estado de la postulación:</span>
-                          <span className="font-bold text-emerald-700 flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                            <span>Enviado / En evaluación</span>
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
-                          <span className="text-slate-500 font-medium">Fecha y Hora de Envío:</span>
-                          <span className="font-semibold text-slate-800">{appliedJobs[selectedJob.id]?.date} a las {appliedJobs[selectedJob.id]?.time}</span>
-                        </div>
-                        <div className="flex justify-between items-center border-b border-slate-100 pb-1.5">
-                          <span className="text-slate-500 font-medium">Archivo de CV entregado:</span>
-                          <span className="font-mono text-blue-700 font-bold truncate max-w-[200px]">{appliedJobs[selectedJob.id]?.fileName || 'Curriculum_Vitae.pdf'}</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 font-medium">Respaldo de postulación:</span>
-                          <span className="text-[11px] text-emerald-800 font-bold">Vakania Verificado</span>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedJob(null)}
-                          className="w-full sm:w-auto px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
-                        >
-                          Cerrar ventana
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm("¿Deseas reenviar una versión actualizada de tu CV para esta vacante?")) {
-                              const updated = { ...appliedJobs };
-                              delete updated[selectedJob.id];
-                              setAppliedJobs(updated);
-                              try { localStorage.setItem('chamba_applied_jobs', JSON.stringify(updated)); } catch (e) {}
-                            }
-                          }}
-                          className="text-xs text-slate-500 hover:text-slate-800 underline font-medium cursor-pointer"
-                        >
-                          ¿Deseas reenviar un CV actualizado? Haz clic aquí
-                        </button>
-                      </div>
-                    </div>
-                  ) : applySuccess ? (
-                    /* Pantalla de Éxito de la Postulación */
-                    <div className="text-center py-6 space-y-4">
-                      <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
-                        <CheckCircle2 className="w-9 h-9 stroke-[2.5]" />
-                      </div>
-                      <div className="space-y-1">
-                        <h4 className="text-xl sm:text-2xl font-black text-slate-900">¡Postulación Enviada con Éxito!</h4>
-                        <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-                          Tu Currículum Vitae y datos de contacto han sido remitidos directamente al departamento de selección de <strong>{selectedJob.company}</strong> ({targetEmail || 'correo corporativo'}).
-                        </p>
-                      </div>
-
-                      <div className="bg-white p-4 rounded-xl border border-slate-200 text-xs text-slate-700 max-w-md mx-auto text-left space-y-2 shadow-xs">
-                        <p>• <strong>Puesto:</strong> {selectedJob.title}</p>
-                        <p>• <strong>Postulante:</strong> {applyForm.name}</p>
-                        <p>• <strong>Teléfono de contacto:</strong> {applyForm.phone}</p>
-                        <p>• <strong>Correo registrado:</strong> {applyForm.email}</p>
-                        <p>• <strong>CV adjunto enviado:</strong> <code className="font-mono text-blue-700 font-bold">{applyForm.file?.name}</code></p>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                        <a
-                          href={mailtoApplyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95"
-                        >
-                          <Mail className="w-4 h-4" />
-                          <span>Enviar también desde mi correo personal</span>
-                        </a>
-
-                        <a
-                          href={whatsappApplyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md transition-all active:scale-95"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                          <span>Enviar por WhatsApp</span>
-                        </a>
-
-                        <button
-                          onClick={() => {
-                            setSelectedJob(null);
-                            setApplySuccess(false);
-                            setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
-                          }}
-                          className="w-full sm:w-auto px-5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer"
-                        >
-                          Cerrar
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    /* Formulario de Carga de CV */
-                    <form onSubmit={handleApplySubmit} className="space-y-4">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-                            <Send className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <h4 className="font-black text-slate-900 text-base sm:text-lg">
-                              Postular Directamente con tu CV
-                            </h4>
-                            <p className="text-xs text-slate-500">
-                              Tu postulación y archivo adjunto se enviarán al correo de selección de <strong>{selectedJob.company}</strong> ({targetEmail || 'correo corporativo'}).
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {applyError && (
-                        <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-                          <span>{applyError}</span>
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Nombres y Apellidos completos: <span className="text-red-500">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="Ej. Juan Carlos Pérez Quispe"
-                            value={applyForm.name}
-                            onChange={(e) => setApplyForm({ ...applyForm, name: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Teléfono celular o WhatsApp: <span className="text-red-500">*</span>
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            placeholder="Ej. 987654321"
-                            value={applyForm.phone}
-                            onChange={(e) => setApplyForm({ ...applyForm, phone: e.target.value })}
-                            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Tu Correo Electrónico: <span className="text-red-500">*</span>
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          placeholder="Ej. mi.correo@gmail.com"
-                          value={applyForm.email}
-                          onChange={(e) => setApplyForm({ ...applyForm, email: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                        />
-                      </div>
-
-                      {/* Zona de Carga de CV en PDF o Word */}
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-bold text-slate-700">
-                          Adjuntar Currículum Vitae (PDF o Word) <span className="text-red-500">*</span>
-                        </label>
-                        <div className={`relative border-2 border-dashed rounded-xl p-4 text-center transition-all ${
-                          applyForm.file ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-300 hover:border-blue-500 bg-white'
-                        }`}>
-                          <input
-                            type="file"
-                            id="cv-upload-input"
-                            accept=".pdf,.doc,.docx"
-                            required
-                            onChange={(e) => {
-                              if (e.target.files && e.target.files[0]) {
-                                setApplyForm({ ...applyForm, file: e.target.files[0] });
-                                setApplyError('');
-                              }
-                            }}
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                          />
-                          {applyForm.file ? (
-                            <div className="flex items-center justify-between gap-3 text-left">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                                  <FileText className="w-5 h-5" />
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900 truncate">{applyForm.file.name}</p>
-                                  <p className="text-[11px] text-emerald-700 font-medium">
-                                    {(applyForm.file.size / 1024 / 1024).toFixed(2)} MB • Archivo listo para enviar
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setApplyForm({ ...applyForm, file: null });
-                                }}
-                                className="text-xs text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 rounded bg-rose-50 border border-rose-200 cursor-pointer shrink-0"
-                              >
-                                Cambiar
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="space-y-1 pointer-events-none">
-                              <Upload className="w-7 h-7 mx-auto text-blue-600" />
-                              <p className="text-xs font-bold text-slate-800">
-                                Haz clic aquí o arrastra tu CV en PDF o Word
-                              </p>
-                              <p className="text-[11px] text-slate-500">Formatos admitidos: .pdf, .docx, .doc (hasta 3 MB)</p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Mensaje de Presentación */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Mensaje breve o Carta de Presentación (Opcional):
-                        </label>
-                        <textarea
-                          rows="2"
-                          placeholder="Ej. Cumplo con todos los requisitos del puesto, manejo avanzado de AutoCAD y Civil 3D y cuento con disponibilidad inmediata..."
-                          value={applyForm.message}
-                          onChange={(e) => setApplyForm({ ...applyForm, message: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white resize-none"
-                        />
-                      </div>
-
-                      {/* Información de respaldo y entrega directa */}
-                      <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 text-[11px] text-slate-700 space-y-1">
-                        <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                          <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                          <span>Envío Directo y Respaldado</span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-600 leading-tight">
-                          • Tu postulación y CV adjunto se envían de inmediato al área de selección con copia de respaldo de entrega.
-                        </p>
-                      </div>
-
-                      {/* Botones de Envío */}
-                      <div className="pt-2 space-y-2">
-                        <button
-                          type="submit"
-                          disabled={isApplying}
-                          className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 text-white font-black text-sm shadow-md transition-all active:scale-95 cursor-pointer"
-                        >
-                          {isApplying ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>Enviando tu CV a {selectedJob.company}...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Send className="w-4 h-4" />
-                              <span>Enviar mi Postulación con CV a la Empresa</span>
-                            </>
-                          )}
-                        </button>
-
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 px-1 pt-1">
-                          <span>• Entrega directa y confidencial al empleador</span>
-                          <a
-                            href={mailtoApplyUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-600 hover:underline flex items-center gap-1"
-                          >
-                            <Mail className="w-3 h-3" />
-                            <span>Abrir en mi correo para adjuntar</span>
-                          </a>
-                        </div>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              ) : (
-                /* Bloque de Postulación para Vacantes Externas (MTPE, Entidades Públicas, Portales) */
-                <div className="bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/20 border-2 border-blue-200/80 rounded-2xl p-5 sm:p-6 text-center space-y-4">
-                  <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center mx-auto shadow-inner">
-                    <ExternalLink className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full border border-blue-200 uppercase tracking-wide">
-                      Fuente Oficial: {selectedJob.source || 'Convocatoria Externa'}
-                    </span>
-                    <h4 className="text-base sm:text-lg font-black text-slate-900 pt-1">
-                      ¿Cumples con los requisitos para este puesto?
-                    </h4>
-                    <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                      Esta convocatoria se gestiona de manera oficial y directa a través del portal de <strong>{selectedJob.company}</strong>. Haz clic abajo para ingresar a la plataforma oficial y presentar tu postulación.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                    <a
-                      href={selectedJob.apply_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => trackJobClick(selectedJob.id || selectedJob.title)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-lg shadow-blue-600/30 transition-all active:scale-95"
-                    >
-                      <span>Ir a Postular en la Web Oficial</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-
-                    <a
-                      href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`🇵🇪 *Convocatoria Laboral en Perú*\n💼 *${selectedJob.title}*\n🏢 ${selectedJob.company}\n📍 ${selectedJob.location || 'Perú'}\n💰 ${selectedJob.salary || 'Sueldo a convenir'}\n🔗 Ver detalles y bases completas aquí: ${window.location.origin}/?id=${encodeURIComponent(selectedJob.id)}`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all active:scale-95"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Compartir por WhatsApp</span>
-                    </a>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJob(null)}
-                      className="w-full sm:w-auto px-5 py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer"
-                    >
-                      Cerrar
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      {/* 4.1 Vista Completa en Celular (Solo < 1024px al tocar una tarjeta; en Desktop va fija al costado) */}
+      {showMobileDetail && selectedJob && (
+        <div className="fixed inset-0 z-50 bg-white overflow-y-auto lg:hidden">
+          {renderJobDetailPanel({ isMobile: true })}
+        </div>
+      )}
 
       {/* 5. Pie de página legal, soporte y contacto oficial */}
       <footer className="bg-white border-t border-slate-200 mt-14 pt-10 pb-8 px-4 text-xs text-slate-500">
-        <div className="max-w-5xl mx-auto space-y-8">
+        <div className="max-w-7xl mx-auto space-y-8">
           
           {/* Bloque de Contacto y Soporte */}
           <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6">
