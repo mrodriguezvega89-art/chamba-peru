@@ -735,16 +735,27 @@ export default function App() {
         }
 
         if (targetJob.salary) {
-          const numSal = parseFloat(String(targetJob.salary).replace(/[^0-9.]/g, ''));
-          if (!isNaN(numSal) && numSal > 0) {
+          const salStr = String(targetJob.salary);
+          const matches = salStr.match(/\d[\d,]*(?:\.\d+)?/g) || [];
+          const nums = matches
+            .map((m) => parseFloat(m.replace(/,/g, '')))
+            .filter((n) => !isNaN(n) && n >= 300 && n <= 200000);
+          if (nums.length > 0) {
             jobPosting.baseSalary = {
               "@type": "MonetaryAmount",
-              "currency": String(targetJob.salary).includes('$') ? "USD" : "PEN",
-              "value": {
-                "@type": "QuantitativeValue",
-                "value": numSal,
-                "unitText": "MONTH"
-              }
+              "currency": salStr.includes('$') || /usd/i.test(salStr) ? "USD" : "PEN",
+              "value": nums.length >= 2
+                ? {
+                    "@type": "QuantitativeValue",
+                    "minValue": Math.min(nums[0], nums[1]),
+                    "maxValue": Math.max(nums[0], nums[1]),
+                    "unitText": "MONTH"
+                  }
+                : {
+                    "@type": "QuantitativeValue",
+                    "value": nums[0],
+                    "unitText": "MONTH"
+                  }
             };
           }
         }
