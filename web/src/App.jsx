@@ -583,14 +583,102 @@ export default function App() {
     }
   }, [searchTerm, selectedSector, selectedLocation, highlightedJobId]);
 
-  // Dynamic Schema.org JobPosting para Google for Jobs y título dinámico
+  // Dynamic Schema.org JobPosting para Google for Jobs y título dinámico (solo en vista individual ?id=)
   useEffect(() => {
+    const removeDynamicSchema = () => {
+      const existing = document.getElementById('dynamic-jobposting-jsonld');
+      if (existing) existing.remove();
+    };
+
     if (jobs.length === 0) return;
 
     if (highlightedJobId) {
       const targetJob = jobs.find(j => j.id === highlightedJobId);
       if (targetJob) {
-        document.title = `${targetJob.title} en ${targetJob.company} | Empleos Perú`;
+        document.title = `${targetJob.title} en ${targetJob.company} | Vakania`;
+
+        const toIsoDatePosted = (raw) => {
+          const s = String(raw || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(s)) {
+            return s;
+          }
+          const parsed = new Date(s);
+          if (!isNaN(parsed.getTime())) {
+            return parsed.toISOString();
+          }
+          return new Date().toISOString().slice(0, 10);
+        };
+
+        const toIsoValidThrough = (rawExp, postedIso) => {
+          const s = String(rawExp || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+            return `${s}T23:59:59-05:00`;
+          }
+          if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+            return s;
+          }
+          const base = new Date(postedIso.slice(0, 10) + 'T12:00:00Z');
+          const d = isNaN(base.getTime()) ? new Date() : base;
+          d.setUTCDate(d.getUTCDate() + 30);
+          return `${d.toISOString().slice(0, 10)}T23:59:59-05:00`;
+        };
+
+        const buildPostalAddress = (rawLoc) => {
+          const loc = String(rawLoc || '').trim();
+          const norm = normalize(loc);
+          const deptPostalMap = [
+            ['callao', 'Callao', 'Callao', '07001'],
+            ['arequipa', 'Arequipa', 'Arequipa', '04001'],
+            ['trujillo', 'Trujillo', 'La Libertad', '13001'],
+            ['libertad', 'Trujillo', 'La Libertad', '13001'],
+            ['cusco', 'Cusco', 'Cusco', '08001'],
+            ['piura', 'Piura', 'Piura', '20001'],
+            ['huancayo', 'Huancayo', 'Junín', '12001'],
+            ['junin', 'Huancayo', 'Junín', '12001'],
+            ['chiclayo', 'Chiclayo', 'Lambayeque', '14001'],
+            ['lambayeque', 'Chiclayo', 'Lambayeque', '14001'],
+            ['ancash', 'Huaraz', 'Áncash', '02001'],
+            ['ica', 'Ica', 'Ica', '11001'],
+            ['cajamarca', 'Cajamarca', 'Cajamarca', '06001'],
+            ['puno', 'Puno', 'Puno', '21001'],
+            ['iquitos', 'Iquitos', 'Loreto', '16001'],
+            ['loreto', 'Iquitos', 'Loreto', '16001'],
+            ['tarapoto', 'Tarapoto', 'San Martín', '22001'],
+            ['martin', 'Moyobamba', 'San Martín', '22001'],
+            ['huanuco', 'Huánuco', 'Huánuco', '10001'],
+            ['ayacucho', 'Ayacucho', 'Ayacucho', '05001'],
+            ['pucallpa', 'Pucallpa', 'Ucayali', '25001'],
+            ['ucayali', 'Pucallpa', 'Ucayali', '25001'],
+            ['tacna', 'Tacna', 'Tacna', '23001'],
+            ['moquegua', 'Moquegua', 'Moquegua', '18001'],
+            ['apurimac', 'Abancay', 'Apurímac', '03001'],
+            ['amazonas', 'Chachapoyas', 'Amazonas', '01001'],
+            ['huancavelica', 'Huancavelica', 'Huancavelica', '09001'],
+            ['madre de dios', 'Puerto Maldonado', 'Madre de Dios', '17001'],
+            ['pasco', 'Cerro de Pasco', 'Pasco', '19001'],
+            ['tumbes', 'Tumbes', 'Tumbes', '24001'],
+            ['lima', 'Lima', 'Lima', '15001']
+          ];
+          let locality = loc || 'Lima';
+          let region = 'Lima';
+          let postalCode = '15001';
+          for (const [kw, city, reg, zip] of deptPostalMap) {
+            if (norm.includes(kw)) {
+              locality = city;
+              region = reg;
+              postalCode = zip;
+              break;
+            }
+          }
+          return {
+            "@type": "PostalAddress",
+            "streetAddress": loc && !/^remoto$/i.test(loc) ? loc : `${locality}, Perú`,
+            "addressLocality": locality,
+            "addressRegion": region,
+            "postalCode": postalCode,
+            "addressCountry": "PE"
+          };
+        };
 
         let scriptTag = document.getElementById('dynamic-jobposting-jsonld');
         if (!scriptTag) {
@@ -600,36 +688,58 @@ export default function App() {
           document.head.appendChild(scriptTag);
         }
 
+        const isoPosted = toIsoDatePosted(targetJob.published_at);
+        const isoValidThrough = toIsoValidThrough(targetJob.expires_at, isoPosted);
+        const rawDesc = String(targetJob.description || '').trim();
+        const fullDesc = rawDesc.length >= 40
+          ? rawDesc
+          : `${targetJob.title} en ${targetJob.company}. Ubicación: ${targetJob.location || 'Perú'}. Modalidad: ${targetJob.contract_type || 'Tiempo Completo'}. Postulación verificada en Vakania.`;
+        const isRemote = /remoto|remote|teletrabajo/i.test(`${targetJob.title} ${targetJob.location || ''} ${targetJob.contract_type || ''}`);
+        const contractNorm = normalize(targetJob.contract_type || '');
+        const empType = contractNorm.includes('practic') ? 'INTERN' : contractNorm.includes('medio') || contractNorm.includes('part') ? 'PART_TIME' : 'FULL_TIME';
+        const orgSameAs = typeof targetJob.apply_url === 'string' && /^https?:\/\//i.test(targetJob.apply_url)
+          ? targetJob.apply_url
+          : 'https://vakania.com/';
+
         const jobPosting = {
-          "@context": "https://schema.org",
+          "@context": "https://schema.org/",
           "@type": "JobPosting",
           "title": targetJob.title,
-          "description": `${targetJob.title} en ${targetJob.company}. Ubicación: ${targetJob.location || 'Perú'}. Contrato: ${targetJob.contract_type || 'Completo'}. Convocatoria verificada oficial.`,
-          "datePosted": targetJob.published_at || new Date().toISOString(),
+          "description": fullDesc,
+          "identifier": {
+            "@type": "PropertyValue",
+            "name": targetJob.company,
+            "value": targetJob.id
+          },
+          "datePosted": isoPosted,
+          "validThrough": isoValidThrough,
           "hiringOrganization": {
             "@type": "Organization",
             "name": targetJob.company,
-            "sameAs": targetJob.apply_url
+            "sameAs": orgSameAs
           },
           "jobLocation": {
             "@type": "Place",
-            "address": {
-              "@type": "PostalAddress",
-              "addressLocality": targetJob.location || "Lima",
-              "addressRegion": targetJob.location || "Lima",
-              "addressCountry": "PE"
-            }
+            "address": buildPostalAddress(targetJob.location)
           },
-          "employmentType": targetJob.contract_type?.includes("Prácticas") ? "INTERN" : "FULL_TIME",
-          "directApply": true
+          "employmentType": empType,
+          "directApply": Boolean(targetJob.is_direct_apply)
         };
 
+        if (isRemote) {
+          jobPosting.jobLocationType = "TELECOMMUTE";
+          jobPosting.applicantLocationRequirements = {
+            "@type": "Country",
+            "name": "PE"
+          };
+        }
+
         if (targetJob.salary) {
-          const numSal = parseFloat(targetJob.salary.replace(/[^0-9.]/g, ''));
+          const numSal = parseFloat(String(targetJob.salary).replace(/[^0-9.]/g, ''));
           if (!isNaN(numSal) && numSal > 0) {
             jobPosting.baseSalary = {
               "@type": "MonetaryAmount",
-              "currency": targetJob.salary.includes('$') ? "USD" : "PEN",
+              "currency": String(targetJob.salary).includes('$') ? "USD" : "PEN",
               "value": {
                 "@type": "QuantitativeValue",
                 "value": numSal,
@@ -640,10 +750,12 @@ export default function App() {
         }
 
         scriptTag.text = JSON.stringify(jobPosting);
+        return;
       }
-    } else {
-      document.title = 'Portal de Empleos Perú | Vacantes Laborales y Convocatorias 2026';
     }
+
+    removeDynamicSchema();
+    document.title = 'Vakania | Buscador de Empleos y Convocatorias en Perú y LATAM 2026';
   }, [highlightedJobId, jobs]);
 
   // Guardar favoritos en localStorage
@@ -1408,7 +1520,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Listado de Tarjetas de Empleo (Con Microdatos Schema.org/JobPosting para Google Jobs) */}
+        {/* Listado de Tarjetas de Empleo (El marcado JobPosting JSON-LD completo se inyecta al abrir oferta con ?id=) */}
         <div className="space-y-4">
           {displayedJobs.map((job) => {
             const isPublicSector = isPublicSectorJob(job);
@@ -1429,8 +1541,6 @@ export default function App() {
               <article
                 key={job.id}
                 id={`job-${job.id}`}
-                itemScope
-                itemType="https://schema.org/JobPosting"
                 className={`group bg-white rounded-2xl p-5 border transition-all duration-200 flex flex-col md:flex-row md:items-center justify-between gap-5 relative ${
                   isHighlighted 
                     ? 'ring-2 ring-blue-600 border-blue-500 bg-blue-50/20 shadow-lg' 
@@ -1445,14 +1555,9 @@ export default function App() {
                   {/* Encabezado: Empresa, Sector y Código oficial */}
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Badge de Empresa */}
-                    <span 
-                      itemProp="hiringOrganization" 
-                      itemScope 
-                      itemType="https://schema.org/Organization"
-                      className="font-bold text-xs text-slate-800 flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200/80"
-                    >
+                    <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200/80">
                       <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span itemProp="name" className="truncate max-w-[240px]">{job.company}</span>
+                      <span className="truncate max-w-[240px]">{job.company}</span>
                     </span>
 
                     {/* Badge de Destacada en el TOP */}
@@ -1544,7 +1649,6 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleOpenJob(job)}
-                      itemProp="title"
                       className="hover:underline text-left cursor-pointer transition-colors"
                     >
                       {job.title}
@@ -1553,28 +1657,20 @@ export default function App() {
 
                   {/* Descripción o Requisitos resumidos */}
                   {job.description && (
-                    <p itemProp="description" className="text-xs sm:text-sm text-slate-600 line-clamp-2 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 leading-relaxed">
                       {job.description}
                     </p>
                   )}
 
                   {/* Metadatos: Ubicación, Sueldo, Fecha */}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 pt-1">
-                    <span 
-                      itemProp="jobLocation" 
-                      itemScope 
-                      itemType="https://schema.org/Place" 
-                      className="flex items-center gap-1 font-medium text-slate-700"
-                    >
+                    <span className="flex items-center gap-1 font-medium text-slate-700">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span itemProp="address">{job.location}</span>
+                      <span>{job.location}</span>
                     </span>
 
                     {job.salary && (
-                      <span 
-                        itemProp="baseSalary" 
-                        className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200"
-                      >
+                      <span className="flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                         <DollarSign className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>{job.salary}</span>
                       </span>
@@ -1588,7 +1684,7 @@ export default function App() {
 
                     <span className="flex items-center gap-1 text-slate-500 font-medium">
                       <Clock className="w-3.5 h-3.5 shrink-0 text-blue-500" />
-                      <span itemProp="datePosted">Pub: {formatDate(job.published_at, job.published_relative)}</span>
+                      <span>Pub: {formatDate(job.published_at, job.published_relative)}</span>
                     </span>
 
                     {job.expires_at && (
