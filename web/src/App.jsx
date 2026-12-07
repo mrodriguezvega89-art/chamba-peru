@@ -9,7 +9,6 @@ import {
   ShieldCheck, 
   Briefcase, 
   Filter, 
-  Sparkles,
   ChevronRight,
   ArrowLeft,
   RefreshCw,
@@ -261,6 +260,7 @@ export default function App() {
   const [showMobileDetail, setShowMobileDetail] = useState(false);
   const detailPanelRef = useRef(null);
   const deepLinkHandledRef = useRef(false);
+  const manualSelectedRef = useRef(false);
   const [jobDetailLoading, setJobDetailLoading] = useState(false);
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const [applyForm, setApplyForm] = useState({
@@ -469,6 +469,7 @@ export default function App() {
   };
 
   const handleOpenJob = async (job) => {
+    manualSelectedRef.current = true;
     setSelectedJob(job);
     if (job?.id) setHighlightedJobId(job.id);
     setShowMobileDetail(true);
@@ -990,7 +991,8 @@ export default function App() {
     }
 
     const stillVisible = selectedJob && displayedJobs.some((j) => j.id === selectedJob.id);
-    if (!stillVisible) {
+    const needsDefaultSync = !manualSelectedRef.current && !deepLinkHandledRef.current && selectedJob?.id !== displayedJobs[0]?.id;
+    if (!stillVisible || needsDefaultSync) {
       const first = displayedJobs[0];
       setSelectedJob(first);
       enrichJobDetail(first);
