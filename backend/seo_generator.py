@@ -23,10 +23,10 @@ def generate_seo_assets(jobs, base_dir, site_url="https://vakania.com"):
     ET.SubElement(home_url, 'changefreq').text = 'daily'
     ET.SubElement(home_url, 'priority').text = '1.0'
 
-    # Sectores Destacados (Prioridad 0.8)
+    # Sectores Destacados (Prioridad 0.8) - alineados con SECTOR_ALIAS_MAP y sectores reales con vacantes
     sectors = [
-        "PUBLICO", "BANCA", "RETAIL", "CONSTRUCCION", "MINERIA", 
-        "CONSUMO", "SALUD", "TECH", "REMOTO", "AGRO", "EDUCACION"
+        "PUBLICO", "PRIVADO", "BANCA", "RETAIL", "CONSTRUCCION", "MINERIA",
+        "LOGISTICA", "SALUD", "TECH", "REMOTO", "MTPE", "LEGAL", "GASTRONOMIA", "AGRO"
     ]
     for sec in sectors:
         sec_url = ET.SubElement(urlset, 'url')
@@ -37,8 +37,9 @@ def generate_seo_assets(jobs, base_dir, site_url="https://vakania.com"):
 
     # Principales Departamentos de Perú (Prioridad 0.8)
     locations = [
-        "Lima", "Arequipa", "La Libertad", "Cusco", "Piura", "Junín", 
-        "Lambayeque", "Áncash", "Ica", "Puno", "Cajamarca", "Loreto"
+        "Lima", "Arequipa", "La Libertad", "Cusco", "Piura", "Junín",
+        "Lambayeque", "Áncash", "Ica", "Puno", "Cajamarca", "Loreto",
+        "Callao", "San Martín", "Ucayali", "Ayacucho", "Tacna"
     ]
     for loc in locations:
         loc_url = ET.SubElement(urlset, 'url')

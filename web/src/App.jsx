@@ -122,6 +122,103 @@ const SOFTWARE_LIST = [
   { id: 'CONCAR', label: 'CONCAR / Contable', icon: '🧾' },
 ];
 
+const SECTOR_LIST = [
+  { id: 'ALL', label: 'Todas las Ofertas', icon: '✨' },
+  { id: 'Sector Público', label: 'Sector Público (Estado)', icon: '🏛️' },
+  { id: 'Empresas Privadas Perú', label: 'Empresas Privadas Perú', icon: '🏢' },
+  { id: 'Ingeniería y Construcción', label: 'Ingeniería y Construcción', icon: '👷' },
+  { id: 'Logística y Transporte', label: 'Logística y Transporte', icon: '🚚' },
+  { id: 'Retail y Tiendas', label: 'Retail y Ventas', icon: '🛒' },
+  { id: 'Banca y Finanzas', label: 'Banca y Contabilidad', icon: '🏦' },
+  { id: 'Tecnología y Telco', label: 'Tecnología y Remoto', icon: '💻' },
+  { id: 'Empleo Formal MTPE', label: 'Empleos Perú (MTPE)', icon: '🇵🇪' },
+  { id: 'Salud y Medicina', label: 'Salud y Farmacia', icon: '🩺' },
+  { id: 'Minería y Energía', label: 'Minería y Energía', icon: '⛏️' },
+  { id: 'Legal y Sector Público', label: 'Abogados (CAL / Legal)', icon: '⚖️' },
+  { id: 'Restaurantes', label: 'Gastronomía y Cocina', icon: '🍽️' },
+  { id: 'Agroindustria', label: 'Agroindustria', icon: '🌱' },
+];
+
+const SECTOR_ALIAS_MAP = {
+  publico: { sector: 'Sector Público', includePublic: true },
+  'sector publico': { sector: 'Sector Público', includePublic: true },
+  estado: { sector: 'Sector Público', includePublic: true },
+  privado: { sector: 'Empresas Privadas Perú' },
+  'empresas privadas': { sector: 'Empresas Privadas Perú' },
+  construccion: { sector: 'Ingeniería y Construcción' },
+  ingenieria: { sector: 'Ingeniería y Construcción' },
+  logistica: { sector: 'Logística y Transporte' },
+  transporte: { sector: 'Logística y Transporte' },
+  retail: { sector: 'Retail y Tiendas' },
+  ventas: { sector: 'Retail y Tiendas' },
+  consumo: { sector: 'Retail y Tiendas' },
+  banca: { sector: 'Banca y Finanzas' },
+  finanzas: { sector: 'Banca y Finanzas' },
+  contabilidad: { sector: 'Banca y Finanzas' },
+  tech: { sector: 'Tecnología y Telco' },
+  tecnologia: { sector: 'Tecnología y Telco' },
+  telco: { sector: 'Tecnología y Telco' },
+  mtpe: { sector: 'Empleo Formal MTPE' },
+  salud: { sector: 'Salud y Medicina' },
+  medicina: { sector: 'Salud y Medicina' },
+  mineria: { sector: 'Minería y Energía' },
+  energia: { sector: 'Minería y Energía' },
+  legal: { sector: 'Legal y Sector Público', includePublic: true },
+  abogados: { sector: 'Legal y Sector Público', includePublic: true },
+  gastronomia: { sector: 'Restaurantes' },
+  restaurantes: { sector: 'Restaurantes' },
+  cocina: { sector: 'Restaurantes' },
+  agro: { sector: 'Agroindustria' },
+  agroindustria: { sector: 'Agroindustria' },
+  remoto: { location: 'Remoto' },
+  educacion: { q: 'educacion' },
+};
+
+const parseInitialUrlState = () => {
+  const defaults = { q: '', sector: 'ALL', location: 'ALL', includePublic: false, id: null };
+  try {
+    if (typeof window === 'undefined') return defaults;
+    const params = new URLSearchParams(window.location.search);
+    const urlId = params.get('id')?.trim() || null;
+    const urlQ = params.get('q')?.trim() || '';
+    const urlSector = params.get('sector')?.trim() || '';
+    const urlDep = params.get('departamento')?.trim() || '';
+
+    let sector = 'ALL';
+    let location = urlDep || 'ALL';
+    let q = urlQ;
+    let includePublic = false;
+
+    if (urlSector) {
+      const normSec = normalize(urlSector);
+      const alias = SECTOR_ALIAS_MAP[normSec];
+      if (alias) {
+        if (alias.sector) sector = alias.sector;
+        if (alias.location && location === 'ALL') location = alias.location;
+        if (alias.q && !q) q = alias.q;
+        if (alias.includePublic) includePublic = true;
+      } else {
+        const found = SECTOR_LIST.find((s) => {
+          if (s.id === 'ALL') return false;
+          const idNorm = normalize(s.id);
+          const labelNorm = normalize(s.label);
+          return idNorm === normSec || idNorm.includes(normSec) || labelNorm.includes(normSec);
+        });
+        if (found) {
+          sector = found.id;
+          if (found.id === 'Sector Público' || found.id === 'Legal y Sector Público') {
+            includePublic = true;
+          }
+        }
+      }
+    }
+
+    return { q, sector, location, includePublic, id: urlId };
+  } catch {
+    return defaults;
+  }
+};
+
 const SPANISH_MONTHS = {
   ene: 1, enero: 1, feb: 2, febrero: 2, mar: 3, marzo: 3,
   abr: 4, abril: 4, may: 5, mayo: 5, jun: 6, junio: 6,
@@ -235,6 +332,12 @@ const mergeJobsLists = (baseJobs, incomingJobs) => {
 };
 
 export default function App() {
+  const initialUrlRef = useRef(null);
+  if (!initialUrlRef.current) {
+    initialUrlRef.current = parseInitialUrlState();
+  }
+  const initialUrlState = initialUrlRef.current;
+
   const [jobs, setJobs] = useState([]);
   const [metadata, setMetadata] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -242,22 +345,22 @@ export default function App() {
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
   const [liveLastUpdated, setLiveLastUpdated] = useState(null);
 
-  // Filtros
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedSector, setSelectedSector] = useState('ALL');
+  // Filtros (inicializados síncronamente desde la URL para evitar redirecciones cliente en Googlebot)
+  const [searchTerm, setSearchTerm] = useState(initialUrlState.q);
+  const [selectedSector, setSelectedSector] = useState(initialUrlState.sector);
   const [selectedSoftware, setSelectedSoftware] = useState('ALL');
-  const [selectedLocation, setSelectedLocation] = useState('ALL');
+  const [selectedLocation, setSelectedLocation] = useState(initialUrlState.location);
   const [onlyWithSalary, setOnlyWithSalary] = useState(false);
-  const [includePublicSector, setIncludePublicSector] = useState(false); // Por defecto DESACTIVADO: Requiere activar 'Trabajar con el Estado'
+  const [includePublicSector, setIncludePublicSector] = useState(initialUrlState.includePublic);
   const [onlyActive, setOnlyActive] = useState(true); // Filtro estricto: Solo vacantes vigentes por defecto
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [onlySaved, setOnlySaved] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
-  const [highlightedJobId, setHighlightedJobId] = useState(null);
+  const [highlightedJobId, setHighlightedJobId] = useState(initialUrlState.id);
 
   // Estado para Panel Lateral (Desktop estilo Indeed) y Vista Detalle (Móvil)
   const [selectedJob, setSelectedJob] = useState(null);
-  const [showMobileDetail, setShowMobileDetail] = useState(false);
+  const [showMobileDetail, setShowMobileDetail] = useState(Boolean(initialUrlState.id));
   const detailPanelRef = useRef(null);
   const headerRef = useRef(null);
   const resultsTopRef = useRef(null);
@@ -512,22 +615,7 @@ export default function App() {
   const [copiedId, setCopiedId] = useState(null);
 
   // Sectores disponibles para filtros (alineados con fuentes reales activas)
-  const sectorList = [
-    { id: 'ALL', label: 'Todas las Ofertas', icon: '✨' },
-    { id: 'Sector Público', label: 'Sector Público (Estado)', icon: '🏛️' },
-    { id: 'Empresas Privadas Perú', label: 'Empresas Privadas Perú', icon: '🏢' },
-    { id: 'Ingeniería y Construcción', label: 'Ingeniería y Construcción', icon: '👷' },
-    { id: 'Logística y Transporte', label: 'Logística y Transporte', icon: '🚚' },
-    { id: 'Retail y Tiendas', label: 'Retail y Ventas', icon: '🛒' },
-    { id: 'Banca y Finanzas', label: 'Banca y Contabilidad', icon: '🏦' },
-    { id: 'Tecnología y Telco', label: 'Tecnología y Remoto', icon: '💻' },
-    { id: 'Empleo Formal MTPE', label: 'Empleos Perú (MTPE)', icon: '🇵🇪' },
-    { id: 'Salud y Medicina', label: 'Salud y Farmacia', icon: '🩺' },
-    { id: 'Minería y Energía', label: 'Minería y Energía', icon: '⛏️' },
-    { id: 'Legal y Sector Público', label: 'Abogados (CAL / Legal)', icon: '⚖️' },
-    { id: 'Restaurantes', label: 'Gastronomía y Cocina', icon: '🍽️' },
-    { id: 'Agroindustria', label: 'Agroindustria', icon: '🌱' },
-  ];
+  const sectorList = SECTOR_LIST;
 
   // Actualizar vacantes en vivo desde /api/live-jobs (Computrabajo + MTPE)
   const refreshLiveJobs = async (queryText = '') => {
@@ -569,32 +657,7 @@ export default function App() {
       });
   }, []);
 
-  // Leer parámetros iniciales de la URL (Deep linking y SEO)
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlId = params.get('id');
-      const urlQ = params.get('q');
-      const urlSector = params.get('sector');
-      const urlDep = params.get('departamento');
-
-      if (urlId) {
-        setHighlightedJobId(urlId);
-        setShowMobileDetail(true);
-      }
-      if (urlQ) setSearchTerm(urlQ);
-      if (urlDep) setSelectedLocation(urlDep);
-      if (urlSector) {
-        const found = sectorList.find(
-          s => s.id.toLowerCase() === urlSector.toLowerCase() || 
-               s.label.toLowerCase().includes(urlSector.toLowerCase())
-        );
-        if (found) setSelectedSector(found.id);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
+  const hasNavigatedStateRef = useRef(false);
 
   // Medir altura real del encabezado fijo para posicionar el panel lateral sin solapamientos
   useEffect(() => {
@@ -614,9 +677,34 @@ export default function App() {
     return () => window.removeEventListener('resize', measure);
   }, []);
 
-  // Sincronizar URL para SEO y enlaces directos sin recargar
+  // Sincronizar URL y etiqueta canónica sin provocar redirecciones cliente en el arranque
   useEffect(() => {
     try {
+      const base = initialUrlState;
+      const updateCanonical = (href) => {
+        const canonEl = document.querySelector('link[rel="canonical"]');
+        if (canonEl && canonEl.getAttribute('href') !== href) {
+          canonEl.setAttribute('href', href);
+        }
+      };
+
+      if (!hasNavigatedStateRef.current) {
+        const matchesInitial =
+          searchTerm === base.q &&
+          selectedSector === base.sector &&
+          selectedLocation === base.location &&
+          highlightedJobId === base.id;
+        if (matchesInitial) {
+          const currentSearch = window.location.search || '';
+          const initialCanonical = currentSearch && !searchTerm
+            ? `https://vakania.com/${currentSearch}`
+            : 'https://vakania.com/';
+          updateCanonical(initialCanonical);
+          return;
+        }
+        hasNavigatedStateRef.current = true;
+      }
+
       const params = new URLSearchParams();
       if (searchTerm) params.set('q', searchTerm);
       if (selectedSector && selectedSector !== 'ALL') params.set('sector', selectedSector);
@@ -624,9 +712,23 @@ export default function App() {
       if (highlightedJobId) params.set('id', highlightedJobId);
 
       const qs = params.toString();
-      const newUrl = qs ? `?${qs}` : window.location.pathname;
-      window.history.replaceState({}, '', newUrl);
-    } catch (e) {
+      const targetPathAndSearch = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      const currentPathAndSearch = `${window.location.pathname}${window.location.search}`;
+      if (targetPathAndSearch !== currentPathAndSearch) {
+        window.history.replaceState({}, '', targetPathAndSearch);
+      }
+
+      let canonicalHref = 'https://vakania.com/';
+      if (highlightedJobId) {
+        canonicalHref = `https://vakania.com/?id=${encodeURIComponent(highlightedJobId)}`;
+      } else if (!searchTerm && (selectedSector !== 'ALL' || selectedLocation !== 'ALL')) {
+        const canonParams = new URLSearchParams();
+        if (selectedSector !== 'ALL') canonParams.set('sector', selectedSector);
+        if (selectedLocation !== 'ALL') canonParams.set('departamento', selectedLocation);
+        canonicalHref = `https://vakania.com/?${canonParams.toString()}`;
+      }
+      updateCanonical(canonicalHref);
+    } catch {
       // Ignorar en entornos sin window.history
     }
   }, [searchTerm, selectedSector, selectedLocation, highlightedJobId]);
