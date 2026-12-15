@@ -12,7 +12,7 @@ function computeDates(planType, rawDate) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(rawDate || '').trim())) {
     return { publishedAt, expiresAt: String(rawDate).trim() };
   }
-  const days = planType === 'GRATIS_15' || planType === 'ESENCIAL_S39' ? 15 : 30;
+  const days = planType === 'GRATIS_15' ? 15 : 30;
   const exp = new Date(limaNow);
   exp.setDate(exp.getDate() + days);
   return { publishedAt, expiresAt: fmt(exp) };
@@ -51,13 +51,14 @@ export default async function handler(req, res) {
     const adminEmail = 'todoventasperu@outlook.com.pe';
     const isFreePlan = planType === 'GRATIS_15';
     const planLabelMap = {
-      GRATIS_15: '🟢 1ra Publicación GRATIS (15 días para nuevas empresas)',
-      ESENCIAL_S39: 'Plan Esencial S/ 39 (1 vacante · 15 días vía Yape/Plin/Culqi)',
-      DESTACADA_S89: '⭐ Plan Destacada S/ 89 (1 vacante TOP · 30 días · reporte de clics)',
-      EMPRESA_S199: '🏢 Plan Empresa S/ 199 (Hasta 5 vacantes · 30 días)',
-      PAGADO_S5: '⭐ Plan S/ 5.00 soles (2 vacantes x 1 mes en el TOP vía Yape/Plin)'
+      GRATIS_15: '🟢 1ra Publicación GRATIS (15 días en el TOP)',
+      PAGADO_S5: '⭐ Plan S/ 5.00 soles (2 vacantes x 1 mes en el TOP vía Yape/Plin)',
+      PACK_5_S15: '🏢 Pack Empresas S/ 15.00 soles (Hasta 5 vacantes x 1 mes vía Yape/Plin)',
+      ESENCIAL_S39: 'Plan Esencial S/ 39 (1 vacante · 15 días)',
+      DESTACADA_S89: '⭐ Plan Destacada S/ 89 (1 vacante TOP · 30 días)',
+      EMPRESA_S199: '🏢 Plan Empresa S/ 199 (Hasta 5 vacantes · 30 días)'
     };
-    const planLabel = planLabelMap[planType] || planLabelMap.DESTACADA_S89;
+    const planLabel = planLabelMap[planType] || planLabelMap.PAGADO_S5;
     const sentAt = new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' });
 
     const cleanCompany = String(company).trim();

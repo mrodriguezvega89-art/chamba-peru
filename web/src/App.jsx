@@ -159,27 +159,27 @@ const DEPARTMENTS_PERU = [
 
 const PUBLISH_PLANS = [
   {
-    id: 'ESENCIAL_S39',
-    name: 'Esencial',
-    price: 'S/ 39',
-    summary: '1 vacante · 15 días',
-    buttonLabel: 'Elegir esencial',
+    id: 'GRATIS_15',
+    name: '1ra Publicación',
+    price: 'S/ 0',
+    summary: '1 vacante · 15 días en el TOP · Sin costo para empezar',
+    buttonLabel: 'Elegir gratis',
     featured: false
   },
   {
-    id: 'DESTACADA_S89',
-    name: 'Más elegido',
-    price: 'S/ 89',
-    summary: '1 vacante destacada · 30 días · reporte de clics',
-    buttonLabel: 'Elegir destacada',
+    id: 'PAGADO_S5',
+    name: 'Más elegido · Yape / Plin',
+    price: 'S/ 5',
+    summary: '2 vacantes · 1 mes completo en el TOP',
+    buttonLabel: 'Elegir plan S/ 5',
     featured: true
   },
   {
-    id: 'EMPRESA_S199',
-    name: 'Empresa',
-    price: 'S/ 199',
-    summary: 'Hasta 5 vacantes · 30 días',
-    buttonLabel: 'Elegir empresa',
+    id: 'PACK_5_S15',
+    name: 'Pack Empresas',
+    price: 'S/ 15',
+    summary: 'Hasta 5 vacantes · 1 mes en el TOP · reporte de clics',
+    buttonLabel: 'Elegir pack S/ 15',
     featured: false
   }
 ];
@@ -434,7 +434,7 @@ export default function App() {
     message: ''
   });
 
-  const [planType, setPlanType] = useState('DESTACADA_S89');
+  const [planType, setPlanType] = useState('GRATIS_15');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -505,7 +505,7 @@ export default function App() {
     setShowContactModal(true);
   };
 
-  const openPublishWithPlan = (selectedPlan = 'DESTACADA_S89') => {
+  const openPublishWithPlan = (selectedPlan = 'GRATIS_15') => {
     setPlanType(selectedPlan);
     setSubmitSuccess(false);
     setSubmitError('');
@@ -1671,7 +1671,7 @@ export default function App() {
             <button
               className="vk-button vk-button-primary vk-button-small"
               type="button"
-              onClick={() => openPublishWithPlan('DESTACADA_S89')}
+              onClick={() => openPublishWithPlan('GRATIS_15')}
             >
               Publicar vacante
             </button>
@@ -2160,9 +2160,9 @@ export default function App() {
               <button
                 type="button"
                 className="text-link bg-transparent border-0 p-0"
-                onClick={() => openPublishWithPlan('DESTACADA_S89')}
+                onClick={() => openPublishWithPlan('GRATIS_15')}
               >
-                ¿Tienes una empresa? Publica una vacante <span>→</span>
+                ¿Tienes una empresa? Publica gratis tu 1ra vacante <span>→</span>
               </button>
             </div>
             <ol className="steps">
@@ -2205,17 +2205,17 @@ export default function App() {
               </ul>
             </div>
             <div className="employer-offer">
-              <span>Desde</span>
-              <strong>S/ 39</strong>
-              <p>por vacante publicada</p>
+              <span>Planes desde</span>
+              <strong>S/ 5</strong>
+              <p>por 2 vacantes · 1 mes en el TOP</p>
               <button
                 className="vk-button vk-button-light"
                 type="button"
-                onClick={() => openPublishWithPlan('DESTACADA_S89')}
+                onClick={() => openPublishWithPlan('GRATIS_15')}
               >
-                Ver planes para empresas <span>→</span>
+                Publicar gratis / Ver planes <span>→</span>
               </button>
-              <small>Primera publicación sin costo para nuevas empresas.</small>
+              <small>1ra publicación 100% gratis (15 días en el TOP).</small>
             </div>
           </div>
         </section>
@@ -2278,8 +2278,8 @@ export default function App() {
           </div>
           <div>
             <strong>Empresas</strong>
-            <button type="button" onClick={() => openPublishWithPlan('ESENCIAL_S39')}>Publicar vacante</button>
-            <button type="button" onClick={() => openPublishWithPlan('DESTACADA_S89')}>Planes y visibilidad</button>
+            <button type="button" onClick={() => openPublishWithPlan('GRATIS_15')}>Publicar vacante gratis</button>
+            <button type="button" onClick={() => openPublishWithPlan('PAGADO_S5')}>Planes desde S/ 5</button>
             <button type="button" onClick={() => openContactModal('Contacto comercial / Empresas')}>Contacto comercial</button>
           </div>
         </div>
@@ -2416,7 +2416,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  {/* Selector de 3 planes principales (vakania-redesign) */}
+                  {/* Selector de 3 planes accesibles para atraer empresas */}
                   <div className="plans-grid">
                     {PUBLISH_PLANS.map((plan) => {
                       const active = planType === plan.id;
@@ -2439,23 +2439,6 @@ export default function App() {
                         </article>
                       );
                     })}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#f6f8fb] border border-[#dce4ef]">
-                    <span className="text-xs text-[#53627e]">
-                      ¿Eres una empresa nueva? Puedes solicitar tu <strong>primera publicación sin costo (15 días)</strong>.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPlanType('GRATIS_15')}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-lg border shrink-0 ${
-                        planType === 'GRATIS_15'
-                          ? 'bg-[#0b6b5c] text-white border-[#0b6b5c]'
-                          : 'bg-white text-[#0b6b5c] border-[#bbdfd6]'
-                      }`}
-                    >
-                      {planType === 'GRATIS_15' ? '1ra gratis activa ✓' : 'Usar 1ra gratis'}
-                    </button>
                   </div>
 
                   {submitError && (
