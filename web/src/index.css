@@ -93,14 +93,59 @@
 }
 .brand-mark {
   display: grid;
-  width: 37px;
-  height: 37px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   border-radius: 12px;
-  background: var(--ink);
-  box-shadow: 0 6px 14px rgba(18, 33, 63, .16);
+  overflow: hidden;
+  background: #12213f;
+  box-shadow: 0 6px 14px rgba(18, 33, 63, .18);
+  transition: transform .18s ease, box-shadow .18s ease;
+  flex-shrink: 0;
 }
-.brand-mark svg { width: 30px; height: 30px; }
+.brand:hover .brand-mark {
+  transform: scale(1.04);
+  box-shadow: 0 8px 18px rgba(18, 33, 63, .24);
+}
+.brand-mark img, .brand-mark svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pe-flag {
+  display: inline-block;
+  width: 13px;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #d91023 0 33.3%, #ffffff 33.3% 66.6%, #d91023 66.6% 100%);
+  box-shadow: 0 0 0 1px rgba(18, 33, 63, .14);
+  flex-shrink: 0;
+}
+.pe-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1;
+}
+.footer-brand .pe-pill {
+  background: rgba(217, 16, 35, .18);
+  color: #fda4af;
+  border-color: rgba(253, 164, 175, .28);
+}
 .brand strong {
   display: block;
   font-size: 19px;
@@ -111,9 +156,9 @@
 .brand small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: .02em;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .01em;
 }
 .desktop-nav {
   display: flex;
@@ -1063,8 +1108,10 @@
   .vk-container { width: min(100% - 32px, 540px); }
   .saved-button { display: none; }
   .vk-button-small { padding: 0 11px; }
-  .brand strong { font-size: 18px; }
-  .brand small { display: none; }
+  .brand-mark { width: 38px; height: 38px; border-radius: 10px; }
+  .brand strong { font-size: 17px; }
+  .brand small { font-size: 9.5px; }
+  .pe-pill { padding: 2px 5px; font-size: 9px; }
   .vk-hero { min-height: 515px; }
   .hero-photo { background-position: 63% center; opacity: .58; }
   .vk-hero::after {

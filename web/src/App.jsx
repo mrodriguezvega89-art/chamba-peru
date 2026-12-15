@@ -901,7 +901,7 @@ export default function App() {
     }
 
     removeDynamicSchema();
-    document.title = 'Vakania — Empleos verificados en Perú';
+    document.title = 'Vakania | Bolsa de Empleos y Búsqueda de Trabajo en Perú';
   }, [highlightedJobId, jobs]);
 
   const toggleSaveJob = (id) => {
@@ -1621,15 +1621,18 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           >
-            <span className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M7 8.5 20 4l13 4.5v9.2c0 8.25-5.6 14.85-13 17.3-7.4-2.45-13-9.05-13-17.3V8.5Z" fill="#0B6B5C" />
-                <path d="m12.1 13.4 7.9 14.2 7.9-14.2h-4.6L20 20.3l-3.3-6.9h-4.6Z" fill="white" />
-              </svg>
+            <span className="brand-mark">
+              <img src="/brand-icon.png" alt="Vakania - Bolsa de Empleos en Perú" />
             </span>
             <span>
-              <strong>Vakania</strong>
-              <small>Empleos verificados</small>
+              <span className="brand-title-row">
+                <strong>Vakania</strong>
+                <span className="pe-pill">
+                  <span className="pe-flag" aria-hidden="true"></span>
+                  PERÚ
+                </span>
+              </span>
+              <small>Bolsa de Empleos en Perú</small>
             </span>
           </a>
 
@@ -1768,9 +1771,12 @@ export default function App() {
           <div className="hero-photo" role="img" aria-label="Profesional revisando oportunidades laborales"></div>
           <div className="vk-container hero-grid">
             <div className="hero-copy">
-              <span className="eyebrow eyebrow-light"><i></i> Vacantes reales, sin intermediarios</span>
-              <h1>Encuentra un empleo que <em>sí</em> te conviene.</h1>
-              <p>Explora oportunidades verificadas y postula directamente desde la web oficial de cada empresa.</p>
+              <span className="eyebrow eyebrow-light">
+                <span className="pe-flag" aria-hidden="true"></span>
+                Bolsa de empleos en Perú · Vacantes verificadas
+              </span>
+              <h1>Encuentra un empleo en <em>Perú</em> que sí te conviene.</h1>
+              <p>Tu bolsa de búsqueda de empleos en los 25 departamentos del Perú. Explora oportunidades reales y postula directo en la web oficial de cada empresa.</p>
             </div>
 
             <form className="search-card" id="job-search" onSubmit={handleHeroSearchSubmit}>
@@ -1878,8 +1884,8 @@ export default function App() {
         <section ref={resultsTopRef} className="jobs-section vk-container" id="ofertas">
           <div className="section-heading">
             <div>
-              <span className="eyebrow">Oportunidades para ti</span>
-              <h2>Empleos recientes</h2>
+              <span className="eyebrow">Búsqueda de empleos en Perú</span>
+              <h2>Empleos recientes en Perú</h2>
               <p id="results-description">
                 {loading
                   ? 'Cargando oportunidades verificadas en Perú...'
@@ -2257,18 +2263,21 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             >
-              <span className="brand-mark" aria-hidden="true">
-                <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M7 8.5 20 4l13 4.5v9.2c0 8.25-5.6 14.85-13 17.3-7.4-2.45-13-9.05-13-17.3V8.5Z" fill="#27B39B" />
-                  <path d="m12.1 13.4 7.9 14.2 7.9-14.2h-4.6L20 20.3l-3.3-6.9h-4.6Z" fill="white" />
-                </svg>
+              <span className="brand-mark">
+                <img src="/brand-icon.png" alt="Vakania - Bolsa de Empleos en Perú" />
               </span>
               <span>
-                <strong>Vakania</strong>
-                <small>Empleos verificados</small>
+                <span className="brand-title-row">
+                  <strong>Vakania</strong>
+                  <span className="pe-pill">
+                    <span className="pe-flag" aria-hidden="true"></span>
+                    PERÚ
+                  </span>
+                </span>
+                <small>Bolsa de Empleos en Perú</small>
               </span>
             </a>
-            <p>Un buscador independiente de oportunidades laborales reales en el Perú.</p>
+            <p>Bolsa de búsqueda de empleos y convocatorias laborales reales en los 25 departamentos del Perú.</p>
           </div>
           <div>
             <strong>Personas</strong>
