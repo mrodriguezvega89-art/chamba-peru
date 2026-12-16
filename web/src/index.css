@@ -106,14 +106,17 @@
   place-items: center;
   border-radius: 12px;
   overflow: hidden;
-  background: #12213f;
-  box-shadow: 0 6px 14px rgba(18, 33, 63, .18);
+  background: #102a4c;
+  box-shadow: 0 6px 14px rgba(16, 42, 76, .16);
   transition: transform .18s ease, box-shadow .18s ease;
   flex-shrink: 0;
 }
+.footer-brand .brand-mark {
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .24);
+}
 .brand:hover .brand-mark {
   transform: scale(1.04);
-  box-shadow: 0 8px 18px rgba(18, 33, 63, .24);
+  box-shadow: 0 8px 18px rgba(16, 42, 76, .22);
 }
 .brand-mark img, .brand-mark svg {
   width: 100%;
@@ -138,28 +141,31 @@
 .pe-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: #fff1f2;
-  color: #be123c;
-  border: 1px solid #fecdd3;
+  background: #fdf2f3;
+  color: #b91c2c;
+  border: 1px solid #ebc9cd;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: .04em;
   line-height: 1;
 }
 .footer-brand .pe-pill {
-  background: rgba(217, 16, 35, .18);
-  color: #fda4af;
-  border-color: rgba(253, 164, 175, .28);
+  background: rgba(185, 28, 44, .18);
+  color: #f6b5bc;
+  border-color: rgba(246, 181, 188, .30);
 }
 .brand strong {
   display: block;
+  color: #102a4c;
   font-size: 19px;
-  font-weight: 800;
-  letter-spacing: -.65px;
+  font-weight: 700;
+  letter-spacing: -.55px;
   line-height: 1.05;
+}
+.footer-brand strong {
+  color: #ffffff;
 }
 .brand small {
   display: block;

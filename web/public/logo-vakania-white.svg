@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" fill="none">
+  <rect width="1200" height="400" fill="#102A4C"/>
+  <g transform="translate(202, 100)">
+    <rect x="3" y="3" width="194" height="194" rx="48" fill="#102A4C" stroke="#2D4F7C" stroke-width="6"/>
+    <path d="M50 72L89 140L153 56" stroke="#FFFFFF" stroke-width="26.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="442" y="216" fill="#FFFFFF" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="112" font-weight="700" letter-spacing="-3">Vakania</text>
+  <rect x="876" y="152" width="114" height="42" rx="21" fill="#3B1E2A" stroke="#7A3A47" stroke-width="2"/>
+  <text x="933" y="181" text-anchor="middle" fill="#F6B5BC" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="1.8">PERÚ</text>
+  <text x="445" y="276" fill="#C4D3E6" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="37" font-weight="600" letter-spacing="0.2">Bolsa de Empleos en Perú</text>
+</svg>

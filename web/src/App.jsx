@@ -1819,15 +1819,12 @@ export default function App() {
             }}
           >
             <span className="brand-mark">
-              <img src="/brand-icon.png" alt="Vakania - Bolsa de Empleos en Perú" />
+              <img src="/brand-icon.svg" alt="Vakania - Bolsa de Empleos en Perú" />
             </span>
             <span>
               <span className="brand-title-row">
                 <strong>Vakania</strong>
-                <span className="pe-pill">
-                  <span className="pe-flag" aria-hidden="true"></span>
-                  PERÚ
-                </span>
+                <span className="pe-pill">PERÚ</span>
               </span>
               <small>Bolsa de Empleos en Perú</small>
             </span>
@@ -2491,15 +2488,12 @@ export default function App() {
               }}
             >
               <span className="brand-mark">
-                <img src="/brand-icon.png" alt="Vakania - Bolsa de Empleos en Perú" />
+                <img src="/brand-icon-white.svg" alt="Vakania - Bolsa de Empleos en Perú" />
               </span>
               <span>
                 <span className="brand-title-row">
                   <strong>Vakania</strong>
-                  <span className="pe-pill">
-                    <span className="pe-flag" aria-hidden="true"></span>
-                    PERÚ
-                  </span>
+                  <span className="pe-pill">PERÚ</span>
                 </span>
                 <small>Bolsa de Empleos en Perú</small>
               </span>
