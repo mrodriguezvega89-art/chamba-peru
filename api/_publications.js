@@ -2,6 +2,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const PUBLISH_FIELD_LIMITS = {
+  companyName: 120,
+  title: 120,
+  companyEmail: 120,
+  contactName: 80,
+  contactPhone: 30,
+  salary: 80,
+  applicationUrl: 300,
+  description: 2500,
+  requirements: 1500
+};
+
 export const PLAN_CATALOG = {
   free: {
     id: 'free',

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
 import { inspectConnectionAudit, renderAuditEmailHtml, renderAuditText } from './_audit.js';
 import {
+  PUBLISH_FIELD_LIMITS,
   resolvePlan,
   normalizeRuc,
   extractEmailDomain,
@@ -76,6 +77,24 @@ export default async function handler(req, res) {
     ) {
       return res.status(400).json({
         error: 'Faltan campos mínimos obligatorios: empresa, cargo, ciudad/departamento, modalidad, fecha de cierre, URL o correo oficial de postulación, descripción y requisitos.'
+      });
+    }
+
+    const fieldLimitsToCheck = [
+      { label: 'Razón social o empresa', value: cleanCompany, max: PUBLISH_FIELD_LIMITS.companyName },
+      { label: 'Cargo o título del puesto', value: cleanTitle, max: PUBLISH_FIELD_LIMITS.title },
+      { label: 'Correo corporativo o de contacto', value: cleanEmail, max: PUBLISH_FIELD_LIMITS.companyEmail },
+      { label: 'Nombre de contacto', value: cleanContactName, max: PUBLISH_FIELD_LIMITS.contactName },
+      { label: 'Teléfono de contacto', value: cleanPhone, max: PUBLISH_FIELD_LIMITS.contactPhone },
+      { label: 'Sueldo referencial', value: cleanSalary || '', max: PUBLISH_FIELD_LIMITS.salary },
+      { label: 'URL o correo oficial de postulación', value: rawChannel, max: PUBLISH_FIELD_LIMITS.applicationUrl },
+      { label: 'Descripción del puesto', value: cleanDescription, max: PUBLISH_FIELD_LIMITS.description },
+      { label: 'Requisitos del puesto', value: cleanRequirements, max: PUBLISH_FIELD_LIMITS.requirements }
+    ];
+    const exceededField = fieldLimitsToCheck.find((f) => f.value.length > f.max);
+    if (exceededField) {
+      return res.status(400).json({
+        error: `El campo "${exceededField.label}" supera el máximo de ${exceededField.max.toLocaleString('es-PE')} caracteres permitidos (enviaste ${exceededField.value.length.toLocaleString('es-PE')}).`
       });
     }
 

@@ -205,6 +205,18 @@ const PUBLISH_PLANS = [
   }
 ];
 
+const PUBLISH_FIELD_LIMITS = {
+  companyName: 120,
+  title: 120,
+  companyEmail: 120,
+  contactName: 80,
+  contactPhone: 30,
+  salary: 80,
+  applicationUrl: 300,
+  description: 2500,
+  requirements: 1500
+};
+
 function getSalaryBadge(salary) {
   const text = String(salary || '').trim();
   const hasAmount = /S\/\s*\d|S\/\.\s*\d|\d[\d,.\s]*(?:soles|PEN)|\$\s*\d|\d[\d,.\s]*USD|USD\s*\d/i.test(text);
@@ -612,6 +624,7 @@ export default function App() {
   const [proofSuccess, setProofSuccess] = useState(false);
   const [proofError, setProofError] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const [truncatedFieldNotice, setTruncatedFieldNotice] = useState('');
   const [pubForm, setPubForm] = useState({
     companyName: initialUrlState.pendingPayment?.companyName || '',
     ruc: '',
@@ -644,6 +657,32 @@ export default function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToastMsg(msg);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 3200);
+  };
+
+  const updatePubField = (field, rawValue) => {
+    const limit = PUBLISH_FIELD_LIMITS[field];
+    const nextValue = limit ? String(rawValue || '').slice(0, limit) : rawValue;
+    setPubForm((prev) => ({ ...prev, [field]: nextValue }));
+    if ((field === 'description' || field === 'requirements') && limit && nextValue.length < limit) {
+      setTruncatedFieldNotice((prev) => (prev === field ? '' : prev));
+    }
+  };
+
+  const handleTextareaPaste = (field, e) => {
+    const limit = PUBLISH_FIELD_LIMITS[field];
+    if (!limit) return;
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (!pasted) return;
+    const target = e.currentTarget;
+    const currentValue = String(pubForm[field] || '');
+    const selStart = target.selectionStart ?? currentValue.length;
+    const selEnd = target.selectionEnd ?? selStart;
+    const resultingLen = currentValue.length - (selEnd - selStart) + pasted.length;
+    if (resultingLen > limit) {
+      const fieldLabel = field === 'description' ? 'descripción' : 'requisitos';
+      setTruncatedFieldNotice(field);
+      showToast(`Se ajustó el texto de ${fieldLabel} al máximo de ${limit.toLocaleString('es-PE')} caracteres.`);
+    }
   };
 
   const getClientMeta = () => {
@@ -2674,6 +2713,7 @@ export default function App() {
           setSubmitSuccess(false);
           setPubResult(null);
           setSubmitError('');
+          setTruncatedFieldNotice('');
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
@@ -2702,6 +2742,7 @@ export default function App() {
           setSubmitSuccess(false);
           setPubResult(null);
           setSubmitError('');
+          setTruncatedFieldNotice('');
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
@@ -2817,6 +2858,15 @@ export default function App() {
             !pubForm.requirements.trim()
           ) {
             setSubmitError('Completa todos los campos obligatorios (*) incluyendo fecha de cierre, correo corporativo y canal oficial de postulación.');
+            return;
+          }
+
+          if (pubForm.description.trim().length > PUBLISH_FIELD_LIMITS.description) {
+            setSubmitError(`La descripción del puesto no debe superar los ${PUBLISH_FIELD_LIMITS.description.toLocaleString('es-PE')} caracteres.`);
+            return;
+          }
+          if (pubForm.requirements.trim().length > PUBLISH_FIELD_LIMITS.requirements) {
+            setSubmitError(`Los requisitos del puesto no deben superar los ${PUBLISH_FIELD_LIMITS.requirements.toLocaleString('es-PE')} caracteres.`);
             return;
           }
 
@@ -3161,10 +3211,11 @@ export default function App() {
                     <input
                       type="text"
                       required
+                      maxLength={PUBLISH_FIELD_LIMITS.companyName}
                       aria-label="Razón social o empresa"
                       placeholder="Razón social o empresa *"
                       value={pubForm.companyName}
-                      onChange={(e) => setPubForm({ ...pubForm, companyName: e.target.value })}
+                      onChange={(e) => updatePubField('companyName', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
@@ -3173,42 +3224,46 @@ export default function App() {
                       aria-label="RUC de empresa"
                       placeholder="RUC (11 dígitos, recomendado)"
                       value={pubForm.ruc}
-                      onChange={(e) => setPubForm({ ...pubForm, ruc: e.target.value })}
+                      onChange={(e) => updatePubField('ruc', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
                       type="email"
                       required
+                      maxLength={PUBLISH_FIELD_LIMITS.companyEmail}
                       aria-label="Correo corporativo de empresa"
                       placeholder="Correo corporativo o contacto *"
                       value={pubForm.companyEmail}
-                      onChange={(e) => setPubForm({ ...pubForm, companyEmail: e.target.value })}
+                      onChange={(e) => updatePubField('companyEmail', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
                       type="text"
                       required
+                      maxLength={PUBLISH_FIELD_LIMITS.contactName}
                       aria-label="Nombre de persona de contacto"
                       placeholder="Nombre de contacto / RRHH *"
                       value={pubForm.contactName}
-                      onChange={(e) => setPubForm({ ...pubForm, contactName: e.target.value })}
+                      onChange={(e) => updatePubField('contactName', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
                       type="tel"
+                      maxLength={PUBLISH_FIELD_LIMITS.contactPhone}
                       aria-label="Teléfono o WhatsApp de contacto"
                       placeholder="Teléfono / WhatsApp (opcional)"
                       value={pubForm.contactPhone}
-                      onChange={(e) => setPubForm({ ...pubForm, contactPhone: e.target.value })}
+                      onChange={(e) => updatePubField('contactPhone', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
                       type="text"
                       required
+                      maxLength={PUBLISH_FIELD_LIMITS.title}
                       aria-label="Cargo o título de la vacante"
                       placeholder="Cargo / Título del puesto *"
                       value={pubForm.title}
-                      onChange={(e) => setPubForm({ ...pubForm, title: e.target.value })}
+                      onChange={(e) => updatePubField('title', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                   </div>
@@ -3217,7 +3272,7 @@ export default function App() {
                     <select
                       aria-label="Ciudad o departamento"
                       value={pubForm.location}
-                      onChange={(e) => setPubForm({ ...pubForm, location: e.target.value })}
+                      onChange={(e) => updatePubField('location', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
                     >
                       <option value="Lima">Lima</option>
@@ -3229,7 +3284,7 @@ export default function App() {
                     <select
                       aria-label="Categoría o sector"
                       value={pubForm.category}
-                      onChange={(e) => setPubForm({ ...pubForm, category: e.target.value })}
+                      onChange={(e) => updatePubField('category', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
                     >
                       {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
@@ -3239,7 +3294,7 @@ export default function App() {
                     <select
                       aria-label="Modalidad"
                       value={pubForm.modality}
-                      onChange={(e) => setPubForm({ ...pubForm, modality: e.target.value })}
+                      onChange={(e) => updatePubField('modality', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
                     >
                       <option value="Tiempo Completo">Tiempo Completo</option>
@@ -3250,10 +3305,11 @@ export default function App() {
                     </select>
                     <input
                       type="text"
+                      maxLength={PUBLISH_FIELD_LIMITS.salary}
                       aria-label="Sueldo referencial"
                       placeholder="Sueldo (ej. S/ 2,500 o A convenir)"
                       value={pubForm.salary}
-                      onChange={(e) => setPubForm({ ...pubForm, salary: e.target.value })}
+                      onChange={(e) => updatePubField('salary', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                   </div>
@@ -3262,10 +3318,11 @@ export default function App() {
                     <input
                       type="text"
                       required
+                      maxLength={PUBLISH_FIELD_LIMITS.applicationUrl}
                       aria-label="URL oficial de postulación o correo corporativo"
                       placeholder="URL oficial de postulación o correo corporativo *"
                       value={pubForm.applicationUrl}
-                      onChange={(e) => setPubForm({ ...pubForm, applicationUrl: e.target.value })}
+                      onChange={(e) => updatePubField('applicationUrl', e.target.value)}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <div className="flex items-center gap-2">
@@ -3277,31 +3334,79 @@ export default function App() {
                         type="date"
                         required
                         value={pubForm.closingDate}
-                        onChange={(e) => setPubForm({ ...pubForm, closingDate: e.target.value })}
+                        onChange={(e) => updatePubField('closingDate', e.target.value)}
                         className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef] bg-white"
                       />
                     </div>
                   </div>
 
-                  <textarea
-                    rows="2"
-                    required
-                    aria-label="Descripción del puesto"
-                    placeholder="Descripción y funciones principales del puesto *"
-                    value={pubForm.description}
-                    onChange={(e) => setPubForm({ ...pubForm, description: e.target.value })}
-                    className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-none"
-                  />
+                  {[
+                    {
+                      id: 'pub-description',
+                      field: 'description',
+                      rows: 3,
+                      label: 'Descripción del puesto',
+                      placeholder: 'Descripción y funciones principales del puesto *',
+                      hint: 'Funciones, horario y beneficios principales'
+                    },
+                    {
+                      id: 'pub-requirements',
+                      field: 'requirements',
+                      rows: 2,
+                      label: 'Requisitos del puesto',
+                      placeholder: 'Requisitos del puesto *',
+                      hint: 'Formación, experiencia, software o licencia'
+                    }
+                  ].map(({ id, field, rows, label, placeholder, hint }) => {
+                    const maxLen = PUBLISH_FIELD_LIMITS[field];
+                    const currentVal = pubForm[field] || '';
+                    const currentLen = currentVal.length;
+                    const isAtLimit = currentLen >= maxLen;
+                    const isNearLimit = currentLen >= Math.floor(maxLen * 0.9);
 
-                  <textarea
-                    rows="2"
-                    required
-                    aria-label="Requisitos del puesto"
-                    placeholder="Requisitos del puesto *"
-                    value={pubForm.requirements}
-                    onChange={(e) => setPubForm({ ...pubForm, requirements: e.target.value })}
-                    className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-none"
-                  />
+                    return (
+                      <div key={field} className="space-y-1">
+                        <textarea
+                          id={id}
+                          rows={rows}
+                          required
+                          maxLength={maxLen}
+                          aria-label={label}
+                          aria-describedby={`${id}-counter`}
+                          placeholder={placeholder}
+                          value={currentVal}
+                          onChange={(e) => updatePubField(field, e.target.value)}
+                          onPaste={(e) => handleTextareaPaste(field, e)}
+                          className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-y min-h-[68px]"
+                        />
+                        <div
+                          id={`${id}-counter`}
+                          className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]"
+                        >
+                          <span
+                            className={
+                              truncatedFieldNotice === field || isAtLimit
+                                ? 'text-[#b45309] font-medium'
+                                : 'text-[#60708c]'
+                            }
+                          >
+                            {truncatedFieldNotice === field
+                              ? `Texto pegado ajustado automáticamente al máximo de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                              : isAtLimit
+                                ? `Alcanzaste el límite de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                                : hint}
+                          </span>
+                          <span
+                            className={`tabular-nums font-medium ${
+                              isAtLimit ? 'text-[#b91c1c]' : isNearLimit ? 'text-[#b45309]' : 'text-[#60708c]'
+                            }`}
+                          >
+                            {currentLen.toLocaleString('es-PE')} / {maxLen.toLocaleString('es-PE')} caracteres
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                     <small className="text-xs text-[#60708c]">
