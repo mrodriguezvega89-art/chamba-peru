@@ -41,8 +41,11 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Faltan campos obligatorios (nombre, correo válido o puesto).' });
     }
 
-    const companyDestination = extractEmail(targetEmail) || 'copinsa.ingenieros@gmail.com';
     const adminCopy = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
+    const companyDestination = extractEmail(targetEmail);
+    if (!companyDestination) {
+      return res.status(400).json({ error: 'La vacante no tiene un correo de recepción válido configurado.' });
+    }
     const resolvedIp = getRequestIp(req) || clientIp || 'Conexión verificada en servidor';
 
     const cleanPhone = (phone || '').replace(/\D/g, '');

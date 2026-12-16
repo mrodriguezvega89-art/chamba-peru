@@ -1496,7 +1496,7 @@ export default function App() {
             message: applyForm.message.trim(),
             jobTitle: selectedJob.title,
             company: selectedJob.company,
-            targetEmail: targetEmail || 'copinsa.ingenieros@gmail.com',
+            targetEmail: targetEmail || ADMIN_EMAIL,
             fileName: applyForm.file?.name,
             fileBase64: base64File
           })
@@ -1517,7 +1517,7 @@ export default function App() {
       formData.append('Correo Electronico', applyForm.email.trim());
       formData.append('Puesto al que postula', selectedJob.title);
       formData.append('Empresa Destino', selectedJob.company);
-      formData.append('Correo Oficial de la Empresa', targetEmail || 'copinsa.ingenieros@gmail.com');
+      formData.append('Correo Oficial de la Empresa', targetEmail || ADMIN_EMAIL);
       formData.append('Curriculum Vitae', applyForm.file);
       formData.append('_subject', `[Vakania] Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()}`);
       formData.append('_replyto', applyForm.email.trim());
@@ -1541,7 +1541,7 @@ export default function App() {
       }
     };
 
-    const mailtoApplyUrl = `mailto:${targetEmail || 'copinsa.ingenieros@gmail.com'}?cc=${ADMIN_EMAIL}&subject=${encodeURIComponent(`Postulación para ${selectedJob.title}`)}`;
+    const mailtoApplyUrl = `mailto:${targetEmail || ADMIN_EMAIL}?cc=${ADMIN_EMAIL}&subject=${encodeURIComponent(`Postulación para ${selectedJob.title}`)}`;
     const sublineItems = [
       `${selectedJob.location || 'Perú'}`,
       selectedJob.contract_type || selectedJob.modality || 'Tiempo completo',
