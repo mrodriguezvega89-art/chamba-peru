@@ -541,6 +541,11 @@ export default function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [pubResult, setPubResult] = useState(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [proofForm, setProofForm] = useState({ operationNumber: '', notes: '', file: null });
+  const [proofSending, setProofSending] = useState(false);
+  const [proofSuccess, setProofSuccess] = useState(false);
+  const [proofError, setProofError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [pubForm, setPubForm] = useState({
     companyName: '',
@@ -617,6 +622,10 @@ export default function App() {
     setPubResult(null);
     setSubmitSuccess(false);
     setSubmitError('');
+    setProofForm({ operationNumber: '', notes: '', file: null });
+    setProofSuccess(false);
+    setProofError('');
+    setCopiedRef(false);
     setShowPublishModal(true);
   };
 
@@ -2531,6 +2540,10 @@ export default function App() {
           setSubmitSuccess(false);
           setPubResult(null);
           setSubmitError('');
+          setProofForm({ operationNumber: '', notes: '', file: null });
+          setProofSuccess(false);
+          setProofError('');
+          setCopiedRef(false);
           setPubForm({
             companyName: '',
             ruc: '',
@@ -2548,6 +2561,81 @@ export default function App() {
             requirements: '',
             closingDate: ''
           });
+        };
+
+        const copyReferenceCode = async (codeText) => {
+          if (!codeText) return;
+          try {
+            await navigator.clipboard.writeText(codeText);
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = codeText;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch { /* noop */ }
+            document.body.removeChild(ta);
+          }
+          setCopiedRef(true);
+          window.setTimeout(() => setCopiedRef(false), 2500);
+        };
+
+        const handleProofSubmit = async (e) => {
+          e.preventDefault();
+          const opNum = proofForm.operationNumber.trim();
+          if (!opNum && !proofForm.file) {
+            setProofError('Adjunta tu captura de Yape o escribe el número de operación.');
+            return;
+          }
+          if (proofForm.file && proofForm.file.size > 3 * 1024 * 1024) {
+            setProofError('La imagen o PDF supera el límite de 3 MB.');
+            return;
+          }
+
+          setProofSending(true);
+          setProofError('');
+
+          const toBase64 = (file) => new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => {
+              const r = reader.result;
+              resolve(typeof r === 'string' && r.includes(',') ? r.split(',')[1] : r);
+            };
+            reader.onerror = (err) => reject(err);
+          });
+
+          try {
+            const fileBase64 = proofForm.file ? await toBase64(proofForm.file) : '';
+            const res = await fetch('/api/payment-proof', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                referenceCode: pubResult?.referenceCode || '',
+                companyName: pubForm.companyName.trim(),
+                companyEmail: pubForm.companyEmail.trim(),
+                title: pubForm.title.trim(),
+                planLabel: pubResult?.plan?.label || selectedPlanObj.name,
+                amountPen: pubResult?.amountPen || 0,
+                operationNumber: opNum,
+                notes: proofForm.notes.trim(),
+                fileName: proofForm.file?.name || '',
+                fileBase64,
+                clientMeta: getClientMeta()
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.success) {
+              setProofSuccess(true);
+            } else {
+              setProofError(data?.error || 'No pudimos enviar la constancia en este intento.');
+            }
+          } catch {
+            setProofError(`Hubo un problema de red. También puedes enviarla directo a ${pubResult?.paymentInstructions?.contactEmail || ADMIN_EMAIL}.`);
+          } finally {
+            setProofSending(false);
+          }
         };
 
         const handleDirectSubmit = async (e) => {
@@ -2677,8 +2765,14 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
 
-              {submitSuccess ? (
-                <div className="text-center py-6 space-y-4">
+              {submitSuccess ? (() => {
+                const qrImageSrc = pubResult?.paymentInstructions?.qrImageUrl || '/yape-qr.jpg';
+                const payEmail = pubResult?.paymentInstructions?.contactEmail || ADMIN_EMAIL;
+                const refCode = pubResult?.referenceCode || 'En registro';
+                const mailtoProofUrl = `mailto:${payEmail}?subject=${encodeURIComponent(`Constancia de pago ${refCode} - ${pubForm.companyName}`)}&body=${encodeURIComponent(`Hola Vakania,\n\nEnvío mi constancia de pago por Yape:\n- Código: ${refCode}\n- Empresa: ${pubForm.companyName}\n- Vacante: ${pubForm.title}\n- Monto: S/${pubResult?.amountPen || 0} PEN\n- N.º de operación: ${proofForm.operationNumber || ''}\n`)}`;
+
+                return (
+                <div className="text-center py-4 space-y-4">
                   <div className="w-14 h-14 bg-[#e8f6f2] text-[#0b6b5c] rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle2 className="w-8 h-8" />
                   </div>
@@ -2689,7 +2783,17 @@ export default function App() {
                   </h3>
                   <div className="max-w-lg mx-auto text-sm text-[#4f5f79] space-y-3 text-left bg-[#f6f8fb] border border-[#dce4ef] rounded-2xl p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#e4eaf3]">
-                      <span className="font-bold text-[#12213f]">Código: {pubResult?.referenceCode || 'En registro'}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#12213f]">Código: {refCode}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyReferenceCode(refCode)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-lg bg-white border border-[#dce4ef] text-[#354766] hover:border-[#0b6b5c]"
+                        >
+                          {copiedRef ? <Check className="w-3 h-3 text-[#0b6b5c]" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedRef ? 'Copiado' : 'Copiar'}</span>
+                        </button>
+                      </div>
                       <span className="tag priority">
                         Estado: {pubResult?.status === 'pending_payment' ? 'pending_payment' : 'pending_review'}
                       </span>
@@ -2700,32 +2804,101 @@ export default function App() {
                       <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({selectedPlanObj.price})
                     </p>
                     {pubResult?.status === 'pending_payment' ? (
-                      <div className="p-3.5 rounded-xl bg-white border border-[#dce4ef] space-y-2.5 text-xs">
+                      <div className="p-3.5 rounded-xl bg-white border border-[#dce4ef] space-y-3 text-xs">
                         <p className="font-bold text-[#12213f] text-sm text-center mb-0">
                           Monto exacto a abonar: S/{pubResult.amountPen} PEN
                         </p>
-                        {(pubResult.paymentInstructions?.qrImageUrl || '/yape-qr.jpg') && (
-                          <div className="flex flex-col items-center gap-1.5 py-2">
-                            <img
-                              src={pubResult.paymentInstructions?.qrImageUrl || '/yape-qr.jpg'}
-                              alt={`Código QR Yape de ${pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}`}
-                              className="w-48 max-w-full rounded-xl border border-[#dce4ef] shadow-sm"
-                            />
-                            <span className="font-semibold text-[#12213f]">
-                              Titular Yape: {pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}
-                            </span>
-                          </div>
-                        )}
+                        <div className="flex flex-col items-center gap-2 py-1">
+                          <img
+                            src={qrImageSrc}
+                            alt={`Código QR Yape de ${pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}`}
+                            className="w-44 max-w-full rounded-xl border border-[#dce4ef] shadow-sm"
+                          />
+                          <span className="font-semibold text-[#12213f]">
+                            Titular Yape: {pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}
+                          </span>
+                          <a
+                            href={qrImageSrc}
+                            download="Vakania-Yape-QR.jpg"
+                            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#f3f6fa] border border-[#dce4ef] text-[#102a4c] font-bold hover:border-[#0b6b5c] hover:text-[#0b6b5c] transition-colors"
+                          >
+                            Descargar QR para pagar desde este celular
+                          </a>
+                        </div>
                         {pubResult.paymentInstructions?.yapeNumber && (
                           <p><strong>Yape:</strong> {pubResult.paymentInstructions.yapeNumber}</p>
                         )}
                         {pubResult.paymentInstructions?.plinNumber && (
                           <p><strong>Plin:</strong> {pubResult.paymentInstructions.plinNumber}</p>
                         )}
-                        <p className="text-[#53627e] leading-relaxed">
-                          {pubResult.paymentInstructions?.instructionsText ||
-                            `La vacante permanecerá en estado pending_payment hasta confirmar el abono y completar la revisión editorial en ${pubResult.paymentInstructions?.contactEmail || ADMIN_EMAIL}.`}
-                        </p>
+
+                        {proofSuccess ? (
+                          <div className="p-3 rounded-xl bg-[#e8f6f2] border border-[#bbdfd6] text-center space-y-1.5">
+                            <CheckCircle2 className="w-6 h-6 text-[#0b6b5c] mx-auto" />
+                            <p className="font-bold text-[#102a4c] mb-0">
+                              ¡Constancia recibida! ({refCode})
+                            </p>
+                            <p className="text-[#354766] mb-0">
+                              Validaremos tu abono en Yape y te confirmaremos a <strong>{pubForm.companyEmail}</strong> al activar tu vacante.
+                            </p>
+                          </div>
+                        ) : (
+                          <form onSubmit={handleProofSubmit} className="pt-2 border-t border-[#e8edf4] space-y-2.5">
+                            <p className="font-bold text-[#12213f] mb-0">
+                              ¿Ya pagaste por Yape? Envía tu constancia aquí mismo sin salir de la web:
+                            </p>
+                            {proofError && (
+                              <div role="alert" className="p-2 rounded-lg bg-red-50 border border-red-200 text-[#c83d3d] font-semibold">
+                                {proofError}
+                              </div>
+                            )}
+                            <input
+                              type="text"
+                              aria-label="Número de operación de Yape"
+                              placeholder="N.º de operación o nombre del titular Yape (opcional)"
+                              value={proofForm.operationNumber}
+                              onChange={(e) => setProofForm({ ...proofForm, operationNumber: e.target.value })}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#dce4ef] bg-[#f9fbfe]"
+                            />
+                            <div className="relative border border-dashed border-[#b6c5da] rounded-lg p-3 text-center bg-[#f9fbfe] hover:border-[#0b6b5c]">
+                              <input
+                                type="file"
+                                accept="image/*,.pdf"
+                                aria-label="Adjuntar captura de constancia Yape"
+                                onChange={(e) => {
+                                  if (e.target.files?.[0]) {
+                                    setProofForm({ ...proofForm, file: e.target.files[0] });
+                                    setProofError('');
+                                  }
+                                }}
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                              />
+                              <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#354766] pointer-events-none">
+                                <Upload className="w-4 h-4 text-[#0b6b5c] shrink-0" />
+                                <span className="truncate">
+                                  {proofForm.file ? proofForm.file.name : 'Adjuntar captura de Yape (.jpg, .png o .pdf, máx. 3 MB)'}
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={proofSending}
+                              className="vk-button vk-button-primary w-full min-h-[44px]"
+                            >
+                              {proofSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                              <span>{proofSending ? 'Enviando constancia...' : `Enviar constancia (${refCode})`}</span>
+                            </button>
+                            <div className="text-center pt-0.5">
+                              <a
+                                href={mailtoProofUrl}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1557d1] hover:underline"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>O enviar desde tu app de correo ({payEmail})</span>
+                              </a>
+                            </div>
+                          </form>
+                        )}
                       </div>
                     ) : (
                       <p className="text-xs text-[#53627e]">
@@ -2736,12 +2909,13 @@ export default function App() {
                   <button
                     type="button"
                     onClick={resetPubModal}
-                    className="vk-button vk-button-primary"
+                    className="vk-button vk-button-secondary"
                   >
                     Cerrar y volver a la bolsa
                   </button>
                 </div>
-              ) : (
+                );
+              })() : (
                 <form onSubmit={handleDirectSubmit} className="space-y-4">
                   <div className="pr-14">
                     <span className="eyebrow">PARA EMPRESAS Y RECLUTADORES</span>
