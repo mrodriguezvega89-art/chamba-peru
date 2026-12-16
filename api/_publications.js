@@ -1,0 +1,335 @@
+// Helpers compartidos para publicaciones directas de empresas en Vakania
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const PLAN_CATALOG = {
+  free: {
+    id: 'free',
+    label: 'Primera publicación gratis',
+    pricePen: 0,
+    durationDays: 7,
+    priorityHours: 0,
+    slots: 1,
+    isFeatured: false,
+    badgeLabel: null,
+    scopeNote: 'Listado normal · Sin prioridad · 1 sola vez por empresa'
+  },
+  basic: {
+    id: 'basic',
+    label: 'Básica',
+    pricePen: 5,
+    durationDays: 15,
+    priorityHours: 0,
+    slots: 1,
+    isFeatured: false,
+    badgeLabel: null,
+    scopeNote: 'Listado normal · Revisión editorial y enlace oficial'
+  },
+  priority: {
+    id: 'priority',
+    label: 'Prioritaria',
+    pricePen: 10,
+    durationDays: 30,
+    priorityHours: 48,
+    slots: 1,
+    isFeatured: false,
+    badgeLabel: 'Prioritaria',
+    scopeNote: 'Prioridad por 48 horas dentro de su categoría y ubicación'
+  },
+  featured: {
+    id: 'featured',
+    label: 'Destacada',
+    pricePen: 20,
+    durationDays: 30,
+    priorityHours: 24 * 7,
+    slots: 1,
+    isFeatured: true,
+    badgeLabel: 'Destacada',
+    scopeNote: 'Prioridad por 7 días en categoría/ubicación + medición de clics'
+  },
+  recruiter: {
+    id: 'recruiter',
+    label: 'Pack reclutador',
+    pricePen: 25,
+    durationDays: 15,
+    priorityHours: 0,
+    slots: 3,
+    isFeatured: false,
+    badgeLabel: null,
+    scopeNote: 'Incluye 3 vacantes · 15 días cada una en listado normal'
+  }
+};
+
+const FREE_WEBMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'hotmail.com',
+  'outlook.com',
+  'outlook.es',
+  'outlook.com.pe',
+  'yahoo.com',
+  'yahoo.es',
+  'live.com',
+  'icloud.com',
+  'me.com',
+  'protonmail.com',
+  'proton.me',
+  'gmx.com'
+]);
+
+export function resolvePlan(rawPlan) {
+  const key = String(rawPlan || 'free').trim().toLowerCase();
+  if (PLAN_CATALOG[key]) return PLAN_CATALOG[key];
+  if (key === 'gratis_15') return PLAN_CATALOG.free;
+  return null;
+}
+
+export function normalizeRuc(rawRuc) {
+  const digits = String(rawRuc || '').replace(/\D/g, '');
+  if (!digits) return null;
+  if (!/^(10|15|16|17|20)\d{9}$/.test(digits)) return null;
+  return digits;
+}
+
+export function extractEmailDomain(email) {
+  const s = String(email || '').trim().toLowerCase();
+  const at = s.lastIndexOf('@');
+  if (at <= 0 || at === s.length - 1) return '';
+  return s.slice(at + 1);
+}
+
+export function isCorporateEmailDomain(domain) {
+  return Boolean(domain && !FREE_WEBMAIL_DOMAINS.has(domain));
+}
+
+export function isValidApplicationChannel(rawUrlOrEmail) {
+  const s = String(rawUrlOrEmail || '').trim();
+  if (!s) return false;
+  if (/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(s)) return true;
+  if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+/i.test(s)) return true;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return true;
+  return false;
+}
+
+export function computeLifecycleDates(planConfig, nowDate = new Date()) {
+  const publishedAt = nowDate.toISOString();
+  const exp = new Date(nowDate.getTime() + planConfig.durationDays * 86400000);
+  const expiresAt = exp.toISOString();
+  const priorityUntil = planConfig.priorityHours > 0
+    ? new Date(nowDate.getTime() + planConfig.priorityHours * 3600000).toISOString()
+    : null;
+  return { publishedAt, expiresAt, priorityUntil };
+}
+
+export function hasConfiguredPaymentGateway() {
+  return Boolean(
+    process.env.CULQI_SECRET_KEY ||
+    process.env.CULQI_PUBLIC_KEY ||
+    process.env.MERCADOPAGO_ACCESS_TOKEN ||
+    process.env.YAPE_MERCHANT_ID ||
+    process.env.PLIN_MERCHANT_ID
+  );
+}
+
+export function getPaymentInstructions(planConfig, referenceCode) {
+  const yapeNumber = process.env.PAYMENT_YAPE_NUMBER || process.env.VITE_PAYMENT_YAPE_NUMBER || '';
+  const plinNumber = process.env.PAYMENT_PLIN_NUMBER || process.env.VITE_PAYMENT_PLIN_NUMBER || '';
+  const holderName = process.env.PAYMENT_HOLDER_NAME || process.env.VITE_PAYMENT_HOLDER_NAME || 'Vakania Perú';
+  const contactEmail = process.env.PAYMENT_CONFIRM_EMAIL || 'todoventasperu@outlook.com.pe';
+  const whatsappNumber = process.env.PAYMENT_WHATSAPP_NUMBER || '';
+
+  return {
+    gatewayConfigured: hasConfiguredPaymentGateway(),
+    currency: 'PEN',
+    amountPen: planConfig.pricePen,
+    referenceCode,
+    channelsConfigured: Boolean(yapeNumber || plinNumber || whatsappNumber),
+    yapeNumber: yapeNumber || null,
+    plinNumber: plinNumber || null,
+    holderName,
+    contactEmail,
+    whatsappNumber: whatsappNumber || null,
+    instructionsText: (yapeNumber || plinNumber)
+      ? `Realiza el abono exacto de S/${planConfig.pricePen} con referencia ${referenceCode} y envía la constancia a ${contactEmail}. Tu vacante pasará a activa tras confirmar el pago y la revisión editorial.`
+      : `Configura las variables PAYMENT_YAPE_NUMBER / PAYMENT_PLIN_NUMBER o credenciales de Culqi/MercadoPago para mostrar el número o pasarela aquí. Mientras tanto, confirmaremos el pago de S/${planConfig.pricePen} (ref. ${referenceCode}) al correo ${contactEmail} antes de activar la publicación.`
+  };
+}
+
+export function getUpstashConfig() {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+  if (!url || !token) return null;
+  return { url: url.replace(/\/+$/, ''), token };
+}
+
+export function getSupabaseConfig() {
+  const url = process.env.SUPABASE_URL || '';
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || '';
+  if (!url || !key) return null;
+  return { url: url.replace(/\/+$/, ''), key };
+}
+
+function readLocalFeaturedJobs() {
+  try {
+    const filePath = path.join(process.cwd(), 'backend', 'data', 'featured_jobs.json');
+    if (!fs.existsSync(filePath)) return [];
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function checkFreePlanUsage({ ruc, companyEmail }) {
+  const emailDomain = extractEmailDomain(companyEmail);
+  const corpDomain = isCorporateEmailDomain(emailDomain) ? emailDomain : '';
+  const normEmail = String(companyEmail || '').trim().toLowerCase();
+
+  // 1. Revisar catálogo estático existente (featured_jobs.json)
+  const localFeatured = readLocalFeaturedJobs();
+  for (const job of localFeatured) {
+    const existingPlan = String(job.plan || (job.tags || []).join(' ')).toLowerCase();
+    const wasFree = existingPlan === 'free' || existingPlan.includes('gratis');
+    if (!wasFree) continue;
+
+    const jobRuc = normalizeRuc(job.ruc);
+    const jobEmail = String(job.companyEmail || job.employer_email || '').trim().toLowerCase();
+    const jobDomain = extractEmailDomain(jobEmail);
+
+    if (ruc && jobRuc && ruc === jobRuc) {
+      return { used: true, reason: 'ruc', source: 'featured_jobs' };
+    }
+    if (corpDomain && jobDomain && corpDomain === jobDomain) {
+      return { used: true, reason: 'corporate_domain', source: 'featured_jobs' };
+    }
+    if (normEmail && jobEmail && normEmail === jobEmail) {
+      return { used: true, reason: 'email', source: 'featured_jobs' };
+    }
+  }
+
+  // 2. Revisar Upstash Redis / Vercel KV si está configurado
+  const kv = getUpstashConfig();
+  if (kv) {
+    try {
+      const checks = [];
+      if (ruc) checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_ruc:${ruc}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+      if (corpDomain) checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_domain:${corpDomain}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+      const results = await Promise.all(checks);
+      for (const r of results) {
+        if (!r.ok) continue;
+        const data = await r.json();
+        if (data?.result) return { used: true, reason: 'kv_record', source: 'upstash' };
+      }
+    } catch {
+      // Continuar sin bloquear si KV falla temporalmente
+    }
+  }
+
+  // 3. Revisar Supabase si está configurado
+  const sb = getSupabaseConfig();
+  if (sb) {
+    try {
+      const filters = [];
+      if (ruc) filters.push(`ruc.eq.${encodeURIComponent(ruc)}`);
+      if (corpDomain) filters.push(`company_email.ilike.%40${encodeURIComponent(corpDomain)}`);
+      if (filters.length > 0) {
+        const res = await fetch(
+          `${sb.url}/rest/v1/direct_publications?plan=eq.free&or=(${filters.join(',')})&select=id&limit=1`,
+          {
+            headers: {
+              apikey: sb.key,
+              Authorization: `Bearer ${sb.key}`
+            }
+          }
+        );
+        if (res.ok) {
+          const rows = await res.json();
+          if (Array.isArray(rows) && rows.length > 0) {
+            return { used: true, reason: 'supabase_record', source: 'supabase' };
+          }
+        }
+      }
+    } catch {
+      // Continuar sin bloquear si tabla aún no existe
+    }
+  }
+
+  return { used: false, reason: null, source: null };
+}
+
+export async function persistDirectPublication(record) {
+  const result = { persisted: false, backend: 'email_only' };
+  const sb = getSupabaseConfig();
+  if (sb) {
+    try {
+      const row = {
+        id: record.id,
+        source_type: record.sourceType,
+        source_name: record.sourceName,
+        company_name: record.companyName,
+        ruc: record.ruc,
+        company_email: record.companyEmail,
+        contact_name: record.contactName,
+        contact_phone: record.contactPhone,
+        title: record.title,
+        location: record.location,
+        category: record.category,
+        modality: record.modality,
+        salary: record.salary,
+        application_url: record.applicationUrl,
+        description: record.description,
+        requirements: record.requirements,
+        closing_date: record.closingDate,
+        plan: record.plan,
+        status: record.status,
+        published_at: record.publishedAt,
+        expires_at: record.expiresAt,
+        priority_until: record.priorityUntil,
+        is_featured: record.isFeatured,
+        is_verified: record.isVerified,
+        clicks_to_apply: record.clicksToApply,
+        created_at: record.createdAt,
+        updated_at: record.updatedAt
+      };
+      const res = await fetch(`${sb.url}/rest/v1/direct_publications`, {
+        method: 'POST',
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify(row)
+      });
+      if (res.ok) {
+        result.persisted = true;
+        result.backend = 'supabase';
+      }
+    } catch {
+      // Fallback limpio a notificación editorial por correo
+    }
+  }
+
+  const kv = getUpstashConfig();
+  if (kv) {
+    try {
+      const headers = { Authorization: `Bearer ${kv.token}` };
+      await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_pub:${record.id}`)}/${encodeURIComponent(JSON.stringify(record))}`, { method: 'POST', headers });
+      if (record.plan === 'free') {
+        if (record.ruc) await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_free_ruc:${record.ruc}`)}/${encodeURIComponent(record.id)}`, { method: 'POST', headers });
+        const dom = extractEmailDomain(record.companyEmail);
+        if (isCorporateEmailDomain(dom)) {
+          await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_free_domain:${dom}`)}/${encodeURIComponent(record.id)}`, { method: 'POST', headers });
+        }
+      }
+      if (!result.persisted) {
+        result.persisted = true;
+        result.backend = 'upstash';
+      }
+    } catch {
+      // No bloquear respuesta si KV falla
+    }
+  }
+
+  return result;
+}

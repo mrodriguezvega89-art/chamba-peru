@@ -80,7 +80,7 @@ export default async function handler(req, res) {
       <body>
         <div class="container">
           <div class="header">
-            <span class="badge">Portal Oficial Vakania</span>
+            <span class="badge">Vakania · Bolsa de empleos en Perú</span>
             <h1>Nueva Postulación Recibida</h1>
             <p>Puesto: <strong>${escapeHtml(jobTitle)}</strong> en <strong>${escapeHtml(company)}</strong></p>
           </div>
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
           <div class="body">
             <p class="lead">
               Estimado equipo de selección de <strong>${escapeHtml(company)}</strong>,<br><br>
-              A través de nuestro portal de empleo <strong>Vakania</strong> se ha registrado un nuevo candidato interesado en su convocatoria laboral. A continuación se presentan los detalles y datos de contacto directo:
+              A través de la bolsa de empleos <strong>Vakania</strong> se ha registrado un nuevo candidato interesado en su vacante laboral. A continuación se presentan los detalles y datos de contacto directo:
             </p>
 
             <div class="table-box">
@@ -152,7 +152,7 @@ export default async function handler(req, res) {
       </html>
     `;
 
-    const textContent = `PORTAL VAKANIA - NUEVA POSTULACION RECIBIDA
+    const textContent = `VAKANIA PERU - NUEVA POSTULACION RECIBIDA
 
 Puesto al que postula: ${jobTitle}
 Empresa: ${company}
@@ -169,7 +169,7 @@ CURRICULUM VITAE ADJUNTO:
 El archivo de CV (${fileName || 'Curriculum_Vitae.pdf'}) se encuentra adjunto a este correo listo para su descarga y evaluacion.
 
 Para contactar directamente al postulante, puede responder a este correo o escribir a ${email}.
-Este mensaje fue generado automaticamente a traves del Portal Vakania (https://vakania.com).
+Este mensaje fue generado automaticamente a traves de Vakania - Bolsa de empleos en Peru (https://vakania.com).
 `;
 
     // Enviar a través del helper compartido de Brevo

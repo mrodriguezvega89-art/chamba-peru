@@ -21,6 +21,14 @@ def get_git_cmd():
             return c
     return "git"
 
+PLAN_SPECS = {
+    "free": {"duration_days": 7, "priority_hours": 0, "featured": False, "label": "Primera publicación gratis (7 días)"},
+    "basic": {"duration_days": 15, "priority_hours": 0, "featured": False, "label": "Básica S/5 (15 días)"},
+    "priority": {"duration_days": 30, "priority_hours": 48, "featured": False, "label": "Prioritaria S/10 (30 días · prioridad 48h)"},
+    "featured": {"duration_days": 30, "priority_hours": 24 * 7, "featured": True, "label": "Destacada S/20 (30 días · prioridad 7d)"},
+    "recruiter": {"duration_days": 15, "priority_hours": 0, "featured": False, "label": "Pack reclutador S/25 (3 vacantes · 15 días)"},
+}
+
 def add_job(
     company, 
     title, 
@@ -29,8 +37,9 @@ def add_job(
     description="", 
     requirements="", 
     contact="", 
-    sector="Sector Privado", 
-    duration_days=15, 
+    sector="Empresas Privadas Perú", 
+    plan="basic",
+    is_verified=False,
     auto_push=True
 ):
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,14 +47,18 @@ def add_job(
     public_jobs_file = os.path.join(base_dir, "web", "public", "data", "jobs.json")
     dist_jobs_file = os.path.join(base_dir, "web", "dist", "data", "jobs.json")
 
+    plan_key = (plan or "basic").strip().lower()
+    spec = PLAN_SPECS.get(plan_key, PLAN_SPECS["basic"])
+
     # Generar ID único
-    raw_id = f"featured_{company}_{title}_{datetime.now(timezone.utc).timestamp()}"
+    raw_id = f"direct_{company}_{title}_{datetime.now(timezone.utc).timestamp()}"
     job_id = hashlib.sha256(raw_id.encode('utf-8')).hexdigest()[:16]
 
     now = datetime.now(timezone.utc)
-    duration_days = int(duration_days)
+    duration_days = spec["duration_days"]
     expires = now + timedelta(days=duration_days)
     expires_str = expires.strftime("%Y-%m-%d")
+    priority_until = (now + timedelta(hours=spec["priority_hours"])).strftime("%Y-%m-%dT%H:%M:%SZ") if spec["priority_hours"] > 0 else None
 
     # Formatear apply_url y contacto directo
     contact_clean = contact.strip()
@@ -64,8 +77,7 @@ def add_job(
         employer_phone = phone_num
         apply_url = f"https://api.whatsapp.com/send?phone={phone_num}&text=Hola,%20deseo%20postular%20a%20la%20vacante%20de%20{urllib_quote(title)}"
 
-    is_free = (duration_days <= 15)
-    plan_tag = "1ra Gratis (15 días)" if is_free else "Plan Pagado S/ 5 (1 Mes)"
+    plan_tag = spec["label"]
 
     full_desc = description.strip()
     if requirements and requirements.strip():
@@ -73,25 +85,41 @@ def add_job(
 
     new_job = {
         "id": job_id,
+        "sourceType": "direct",
+        "sourceName": "Publicada directamente en Vakania",
+        "companyName": company.strip(),
         "title": title.strip(),
         "company": company.strip(),
         "location": location.strip() if location else "Lima",
-        "salary": salary.strip() if salary else "A convenir",
+        "category": sector.strip() if sector else "Empresas Privadas Perú",
+        "modality": "Tiempo Completo",
+        "salary": salary.strip() if salary else None,
         "contract_type": "Tiempo Completo",
-        "sector": sector.strip() if sector else "Sector Privado",
+        "sector": sector.strip() if sector else "Empresas Privadas Perú",
         "description": full_desc,
         "requirements": requirements.strip() if requirements else "",
         "responsibilities": description.strip() if description else "",
+        "applicationUrl": apply_url,
         "apply_url": apply_url,
         "employer_email": employer_email,
         "employer_phone": employer_phone,
         "is_direct_apply": bool(employer_email),
-        "source": "Vacante Destacada Oficial",
+        "source": "Publicada directamente en Vakania",
+        "plan": plan_key,
+        "status": "active",
+        "publishedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "published_at": now.strftime("%Y-%m-%d"),
+        "expiresAt": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "expires_at": expires_str,
+        "priorityUntil": priority_until,
         "is_active": True,
-        "is_featured": True,
-        "tags": ["Destacada", "Verificada", plan_tag, sector.strip() if sector else "Privado", "Postulación Directa con CV"]
+        "isFeatured": spec["featured"],
+        "is_featured": spec["featured"],
+        "isVerified": bool(is_verified),
+        "clicksToApply": 0,
+        "createdAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "updatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "tags": [t for t in ["Destacada" if plan_key == "featured" else ("Prioritaria" if plan_key == "priority" else None), "Verificada" if is_verified else None, sector.strip() if sector else "Empresas Privadas Perú"] if t]
     }
 
     # 1. Guardar en featured_jobs.json
@@ -127,7 +155,7 @@ def add_job(
                 print(f"[Aviso] No se pudo actualizar {target_file}: {e}")
 
     print("\n" + "="*60)
-    print("  ✅ VACANTE PUBLICADA CON ÉXITO EN EL TOP")
+    print("  ✅ VACANTE DIRECTA REGISTRADA EN VAKANIA")
     print("="*60)
     print(f"  • ID: {job_id}")
     print(f"  • Empresa / RUC: {new_job['company']}")
@@ -146,11 +174,11 @@ def add_job(
         try:
             git_cmd = get_git_cmd()
             subprocess.run([git_cmd, "add", "."], cwd=base_dir, check=True)
-            subprocess.run([git_cmd, "commit", "-m", f"feat(vacante): publicar vacante destacada {new_job['company']} - {new_job['title']} (vigente hasta {new_job['expires_at']})"], cwd=base_dir, check=True)
+            subprocess.run([git_cmd, "commit", "-m", f"feat(vacante): publicar vacante directa {new_job['company']} - {new_job['title']} (vigente hasta {new_job['expires_at']})"], cwd=base_dir, check=True)
             subprocess.run([git_cmd, "pull", "--rebase", "origin", "main"], cwd=base_dir, check=True)
             subprocess.run([git_cmd, "push", "origin", "main"], cwd=base_dir, check=True)
             print("\n🎉 ¡Listo! La vacante ya está en vivo en:")
-            print("👉 https://chamba-peru-one.vercel.app")
+            print("👉 https://vakania.com")
         except Exception as e:
             print(f"[Aviso al hacer push]: {e}")
             print("Los archivos locales han sido actualizados correctamente.")
@@ -163,37 +191,34 @@ def urllib_quote(text):
 
 def interactive_mode():
     print("==========================================================")
-    print("    PUBLICADOR DE VACANTES OFICIALES - CHAMBA PERÚ        ")
+    print("    PUBLICADOR DE VACANTES DIRECTAS - VAKANIA PERÚ        ")
     print("==========================================================")
-    print("Copia y pega los datos recibidos al correo TodoVentasPeru@outlook.com.pe\n")
+    print("Copia y pega los datos recibidos tras revisión editorial a TodoVentasPeru@outlook.com.pe\n")
 
-    print("Tipo de Publicación:")
-    print("  [1] Primera Vacante GRATIS (15 días en el TOP)")
-    print("  [2] Segunda Vacante o Renovación (1 MES / 30 días en el TOP - S/ 5)")
-    print("  [3] Personalizado (especificar días)")
-    choice = input("Elige una opción (1, 2 o 3) [1]: ").strip() or "1"
+    print("Plan de Publicación:")
+    print("  [1] Primera publicación gratis — S/0 (7 días · listado normal)")
+    print("  [2] Básica — S/5 (15 días · listado normal)")
+    print("  [3] Prioritaria — S/10 (30 días · prioridad 48 horas)")
+    print("  [4] Destacada — S/20 (30 días · prioridad 7 días)")
+    print("  [5] Pack reclutador — S/25 (3 vacantes · 15 días c/u)")
+    choice = input("Elige una opción (1-5) [1]: ").strip() or "1"
 
-    if choice == "2":
-        duration_days = 30
-    elif choice == "3":
-        try:
-            duration_days = int(input("Ingresa la cantidad de días de vigencia: ").strip())
-        except ValueError:
-            duration_days = 15
-    else:
-        duration_days = 15
+    plan_map = {"1": "free", "2": "basic", "3": "priority", "4": "featured", "5": "recruiter"}
+    plan_key = plan_map.get(choice, "free")
+    spec = PLAN_SPECS[plan_key]
 
-    print(f"\nDuración configurada: {duration_days} días.")
+    print(f"\nPlan configurado: {spec['label']}.")
     print("-" * 50)
 
     company = input("1. Empresa o RUC: ").strip()
     title = input("2. Título de la Vacante: ").strip()
     location = input("3. Ubicación (ej. Lima, Arequipa, Trujillo, Remoto) [Lima]: ").strip() or "Lima"
-    salary = input("4. Sueldo ofrecido (ej. S/ 2,500 o A convenir) [A convenir]: ").strip() or "A convenir"
+    salary = input("4. Sueldo ofrecido (ej. S/ 2,500 o vacío para 'Sueldo a convenir') []: ").strip() or None
     description = input("5. Descripción del Puesto: ").strip()
     requirements = input("6. Requisitos indispensables: ").strip()
-    contact = input("7. Contacto para postular (correo, celular WhatsApp o link): ").strip()
-    sector = input("8. Sector (ej. Ventas, Banca, Construcción, Gastronomía, Salud) [Sector Privado]: ").strip() or "Sector Privado"
+    contact = input("7. URL oficial o correo corporativo para postular: ").strip()
+    sector = input("8. Categoría / Sector [Empresas Privadas Perú]: ").strip() or "Empresas Privadas Perú"
+    verified_ans = (input("9. ¿Revisión editorial y fuente verificadas? (s/n) [n]: ").strip().lower() == "s")
 
     if not company or not title or not contact:
         print("\n❌ Error: Empresa, Título de la Vacante y Contacto son obligatorios.")
@@ -208,23 +233,25 @@ def interactive_mode():
         requirements=requirements, 
         contact=contact, 
         sector=sector, 
-        duration_days=duration_days, 
+        plan=plan_key,
+        is_verified=verified_ans,
         auto_push=True
     )
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Publicar vacante destacada en Chamba Perú")
+    parser = argparse.ArgumentParser(description="Publicar vacante directa en Vakania Perú")
     parser.add_argument("--interactive", action="store_true", help="Modo interactivo paso a paso")
     parser.add_argument("--company", type=str, help="Nombre de la empresa o RUC")
     parser.add_argument("--title", type=str, help="Título del puesto")
     parser.add_argument("--location", type=str, default="Lima", help="Ubicación")
-    parser.add_argument("--salary", type=str, default="A convenir", help="Sueldo ofrecido")
+    parser.add_argument("--salary", type=str, default="", help="Sueldo ofrecido")
     parser.add_argument("--description", type=str, default="", help="Descripción del puesto")
     parser.add_argument("--requirements", type=str, default="", help="Requisitos")
-    parser.add_argument("--contact", type=str, help="Correo o WhatsApp de contacto")
-    parser.add_argument("--sector", type=str, default="Sector Privado", help="Sector")
-    parser.add_argument("--days", type=int, default=15, help="Días de vigencia (15 o 30)")
+    parser.add_argument("--contact", type=str, help="URL oficial o correo corporativo")
+    parser.add_argument("--sector", type=str, default="Empresas Privadas Perú", help="Categoría")
+    parser.add_argument("--plan", type=str, default="basic", choices=list(PLAN_SPECS.keys()), help="Plan")
+    parser.add_argument("--verified", action="store_true", help="Marcar como verificada tras revisión editorial")
     parser.add_argument("--no-push", action="store_true", help="No ejecutar git push")
 
     args = parser.parse_args()
@@ -234,12 +261,13 @@ if __name__ == "__main__":
             company=args.company,
             title=args.title,
             location=args.location,
-            salary=args.salary,
+            salary=args.salary or None,
             description=args.description,
             requirements=args.requirements,
             contact=args.contact,
             sector=args.sector,
-            duration_days=args.days,
+            plan=args.plan,
+            is_verified=args.verified,
             auto_push=not args.no_push
         )
     else:

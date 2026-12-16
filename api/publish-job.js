@@ -1,22 +1,18 @@
-// Serverless Function para Vercel: Publicación directa de vacantes por empleadores vía Brevo + Auditoría Silenciosa VPN
+// Serverless Function para Vercel: Publicación directa de vacantes por empleadores
 import crypto from 'node:crypto';
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
 import { inspectConnectionAudit, renderAuditEmailHtml, renderAuditText } from './_audit.js';
-
-function computeDates(planType, rawDate) {
-  const now = new Date();
-  const limaNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Lima' }));
-  const fmt = (d) => d.toISOString().slice(0, 10);
-  const publishedAt = fmt(limaNow);
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(rawDate || '').trim())) {
-    return { publishedAt, expiresAt: String(rawDate).trim() };
-  }
-  const days = planType === 'GRATIS_15' ? 15 : 30;
-  const exp = new Date(limaNow);
-  exp.setDate(exp.getDate() + days);
-  return { publishedAt, expiresAt: fmt(exp) };
-}
+import {
+  resolvePlan,
+  normalizeRuc,
+  extractEmailDomain,
+  isCorporateEmailDomain,
+  isValidApplicationChannel,
+  computeLifecycleDates,
+  getPaymentInstructions,
+  checkFreePlanUsage,
+  persistDirectPublication
+} from './_publications.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -27,182 +23,258 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido. Solo POST.' });
 
   try {
-    const {
-      company,
-      ruc,
-      title,
-      location,
-      sector,
-      modality,
-      salary,
-      tools,
-      contact,
-      description,
-      requirements,
-      date,
-      planType,
-      clientMeta
-    } = req.body || {};
+    const body = req.body || {};
+    const rawCompany = body.companyName || body.company || '';
+    const rawRuc = body.ruc || '';
+    const rawEmail = body.companyEmail || body.contactEmail || '';
+    const rawContactName = body.contactName || '';
+    const rawPhone = body.contactPhone || body.phone || '';
+    const rawTitle = body.title || '';
+    const rawLocation = body.location || '';
+    const rawCategory = body.category || body.sector || '';
+    const rawModality = body.modality || '';
+    const rawSalary = body.salary || '';
+    const rawAppUrl = body.applicationUrl || body.contact || '';
+    const rawDescription = body.description || '';
+    const rawRequirements = body.requirements || '';
+    const rawClosingDate = body.closingDate || body.date || '';
+    const rawTools = body.tools || '';
+    const rawPlan = body.plan || body.planType || 'free';
 
-    if (!company || !title || !contact || !description || !requirements) {
-      return res.status(400).json({ error: 'Faltan campos obligatorios de la vacante.' });
+    const planConfig = resolvePlan(rawPlan);
+    if (!planConfig) {
+      return res.status(400).json({ error: 'El plan seleccionado no es válido.' });
     }
 
-    const adminEmail = 'todoventasperu@outlook.com.pe';
-    const isFreePlan = planType === 'GRATIS_15';
-    const planLabelMap = {
-      GRATIS_15: '🟢 1ra Publicación GRATIS (15 días en el TOP)',
-      PAGADO_S5: '⭐ Plan S/ 5.00 soles (2 vacantes x 1 mes en el TOP vía Yape/Plin)',
-      PACK_5_S15: '🏢 Pack Empresas S/ 15.00 soles (Hasta 5 vacantes x 1 mes vía Yape/Plin)',
-      ESENCIAL_S39: 'Plan Esencial S/ 39 (1 vacante · 15 días)',
-      DESTACADA_S89: '⭐ Plan Destacada S/ 89 (1 vacante TOP · 30 días)',
-      EMPRESA_S199: '🏢 Plan Empresa S/ 199 (Hasta 5 vacantes · 30 días)'
-    };
-    const planLabel = planLabelMap[planType] || planLabelMap.PAGADO_S5;
-    const sentAt = new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' });
+    const cleanCompany = String(rawCompany).trim();
+    const cleanTitle = String(rawTitle).trim();
+    const cleanLocation = String(rawLocation).trim();
+    const cleanCategory = String(rawCategory || 'Empresas Privadas Perú').trim();
+    const cleanModality = String(rawModality).trim();
+    const cleanDescription = String(rawDescription).trim();
+    const cleanRequirements = String(rawRequirements).trim();
+    const cleanClosingDate = String(rawClosingDate).trim();
+    const cleanContactName = String(rawContactName || cleanCompany).trim();
+    const cleanPhone = String(rawPhone || '').trim();
+    const cleanSalary = String(rawSalary || '').trim() || null;
 
-    const cleanCompany = String(company).trim();
-    const cleanRuc = String(ruc || '').trim();
-    const companyDisplay = cleanRuc && !cleanCompany.includes(cleanRuc) ? `${cleanCompany} (RUC: ${cleanRuc})` : cleanCompany;
-    const cleanTitle = String(title).trim();
-    const cleanLocation = String(location || 'Lima / Perú').trim();
-    const cleanSector = String(sector || 'Empresas Privadas Perú').trim();
-    const cleanModality = String(modality || 'Tiempo Completo').trim();
-    const cleanSalary = String(salary || '').trim() || 'A convenir';
-    const cleanContact = String(contact).trim();
-    const cleanTools = String(tools || '')
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
+    // Correo corporativo / contacto y URL oficial de postulación
+    const replyEmail = extractEmail(rawEmail || rawAppUrl);
+    const cleanEmail = String(rawEmail || replyEmail || '').trim().toLowerCase();
+    const rawChannel = String(rawAppUrl || '').trim() || (cleanEmail ? `mailto:${cleanEmail}` : '');
 
-    const replyEmail = extractEmail(cleanContact);
-    const phoneDigits = cleanContact.replace(/\D/g, '');
-    const waDigits = phoneDigits.length >= 9 ? (phoneDigits.startsWith('51') ? phoneDigits : `51${phoneDigits}`) : '';
-    const externalUrlMatch = cleanContact.match(/https?:\/\/[^\s]+/i);
-    const applyUrl = externalUrlMatch
-      ? externalUrlMatch[0]
-      : replyEmail
-        ? `mailto:${replyEmail}?subject=Postulaci%C3%B3n%20para%20${encodeURIComponent(cleanTitle)}`
-        : waDigits
-          ? `https://api.whatsapp.com/send?phone=${waDigits}&text=${encodeURIComponent(`Hola, postulo al puesto de ${cleanTitle} en ${cleanCompany}`)}`
-          : '';
+    // Paso 3 del flujo: revisar que tenga información mínima válida
+    if (
+      !cleanCompany ||
+      !cleanTitle ||
+      !cleanLocation ||
+      !cleanModality ||
+      !cleanClosingDate ||
+      !isValidApplicationChannel(rawChannel) ||
+      !cleanDescription ||
+      !cleanRequirements
+    ) {
+      return res.status(400).json({
+        error: 'Faltan campos mínimos obligatorios: empresa, cargo, ciudad/departamento, modalidad, fecha de cierre, URL o correo oficial de postulación, descripción y requisitos.'
+      });
+    }
 
-    const audit = await inspectConnectionAudit(req, clientMeta);
-    const { publishedAt, expiresAt } = computeDates(planType, date);
-    const generatedId = crypto.createHash('md5').update(`${cleanCompany}|${cleanTitle}|${publishedAt}`).digest('hex').slice(0, 16);
+    // Validar RUC si se ingresó
+    const cleanRuc = normalizeRuc(rawRuc);
+    if (String(rawRuc || '').trim() && !cleanRuc) {
+      return res.status(400).json({
+        error: 'El RUC ingresado debe tener 11 dígitos válidos en Perú (ej. 20XXXXXXXXX o 10XXXXXXXXX).'
+      });
+    }
 
-    const featuredSnippetObj = {
+    // Paso 4 del flujo: verificar RUC / dominio corporativo y evitar uso repetido del plan gratuito
+    const emailDomain = extractEmailDomain(cleanEmail);
+    const hasCorpEmail = isCorporateEmailDomain(emailDomain);
+    if (planConfig.id === 'free') {
+      const freeCheck = await checkFreePlanUsage({ ruc: cleanRuc, companyEmail: cleanEmail });
+      if (freeCheck.used) {
+        return res.status(409).json({
+          error: 'Tu empresa ya utilizó su primera publicación gratis (1 vez por RUC o dominio corporativo). Elige el plan Básica (S/5) o superior.'
+        });
+      }
+    }
+
+    const now = new Date();
+    const createdAt = now.toISOString();
+    const generatedId = crypto
+      .createHash('md5')
+      .update(`${cleanCompany}|${cleanTitle}|${createdAt}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    const parsedClosingIso = /^\d{4}-\d{2}-\d{2}$/.test(cleanClosingDate)
+      ? `${cleanClosingDate}T23:59:59-05:00`
+      : null;
+
+    const cleanApplicationUrl = /^https?:\/\//i.test(rawChannel)
+      ? rawChannel
+      : cleanEmail
+        ? `mailto:${cleanEmail}?subject=${encodeURIComponent(`Postulación para ${cleanTitle} — Vakania`)}`
+        : rawChannel;
+
+    // Flujo de estados:
+    // 2. Nace en "pending_review"
+    // 5. Si plan gratis: permanece en "pending_review" para revisión editorial (o pasa a active al aprobarse; si no requiere pasarela)
+    // 6. Si plan pagado: cambia a "pending_payment" y no se activa hasta confirmar pago
+    const nextStatus = planConfig.id === 'free' ? 'pending_review' : 'pending_payment';
+    const previewDates = computeLifecycleDates(planConfig, now);
+    const referenceCode = `VK-${generatedId.slice(0, 8).toUpperCase()}`;
+
+    const directRecord = {
       id: generatedId,
+      sourceType: 'direct',
+      sourceName: 'Publicada directamente en Vakania',
+      companyName: cleanCompany,
+      ruc: cleanRuc,
+      companyEmail: cleanEmail || '',
+      contactName: cleanContactName,
+      contactPhone: cleanPhone || null,
       title: cleanTitle,
-      company: cleanCompany,
       location: cleanLocation,
+      category: cleanCategory,
+      modality: cleanModality,
       salary: cleanSalary,
-      contract_type: cleanModality,
-      sector: cleanSector,
-      description: `${String(description).trim()}\n\nRequisitos:\n${String(requirements).trim()}`,
-      requirements: String(requirements).trim(),
-      tools: cleanTools,
-      ...(replyEmail ? { employer_email: replyEmail } : {}),
-      ...(waDigits ? { employer_phone: waDigits } : {}),
-      is_direct_apply: Boolean(replyEmail),
-      apply_url: applyUrl,
-      source: 'Vacante Destacada Oficial',
-      published_at: publishedAt,
-      expires_at: expiresAt,
-      is_active: true,
-      is_featured: true,
-      tags: ['Destacada', 'Verificada', isFreePlan ? '1ra Gratis (15 días)' : planType || 'Plan Empresa', cleanSector]
+      applicationUrl: cleanApplicationUrl,
+      description: cleanDescription,
+      requirements: cleanRequirements,
+      closingDate: parsedClosingIso,
+
+      plan: planConfig.id,
+      status: nextStatus,
+
+      publishedAt: null,
+      expiresAt: null,
+      priorityUntil: null,
+      isFeatured: planConfig.id === 'featured',
+      isVerified: false, // Pago nunca equivale a verificada automáticamente
+      clicksToApply: 0,
+
+      createdAt,
+      updatedAt: createdAt
     };
-    const featuredJson = JSON.stringify(featuredSnippetObj, null, 2);
+
+    // Snippet listo para activar tras aprobación editorial (y confirmación de pago en planes pagos)
+    const activationSnippet = {
+      ...directRecord,
+      status: 'active',
+      publishedAt: previewDates.publishedAt,
+      expiresAt: previewDates.expiresAt,
+      priorityUntil: previewDates.priorityUntil,
+      isVerified: true, // Marcado al aprobar revisión editorial en admin
+      company: cleanCompany,
+      sector: cleanCategory,
+      contract_type: cleanModality,
+      apply_url: cleanApplicationUrl,
+      source: 'Publicada directamente en Vakania',
+      published_at: previewDates.publishedAt.slice(0, 10),
+      expires_at: parsedClosingIso ? parsedClosingIso.slice(0, 10) : previewDates.expiresAt.slice(0, 10),
+      is_active: true,
+      is_featured: planConfig.id === 'featured',
+      tools: String(rawTools || '').split(',').map((t) => t.trim()).filter(Boolean)
+    };
+
+    const [audit, persistenceResult] = await Promise.all([
+      inspectConnectionAudit(req, body.clientMeta),
+      persistDirectPublication(directRecord)
+    ]);
+
+    const adminEmail = 'todoventasperu@outlook.com.pe';
+    const sentAt = now.toLocaleString('es-PE', { timeZone: 'America/Lima' });
+    const paymentInstructions = planConfig.pricePen > 0
+      ? getPaymentInstructions(planConfig, referenceCode)
+      : null;
 
     const riskTitleTag = audit.riskLevel === 'ALTO' ? '⚠️ [POSIBLE VPN]' : audit.riskLevel === 'MEDIO' ? '⚡ [REVISAR IP]' : '';
+    const rucCorpStatus = [
+      cleanRuc ? `RUC válido: ${cleanRuc}` : 'Sin RUC informado',
+      emailDomain ? (hasCorpEmail ? `Correo corporativo: @${emailDomain}` : `Dominio público: @${emailDomain} (validar manualmente)`) : 'Sin correo'
+    ].join(' · ');
 
     const htmlContent = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 660px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; background: #ffffff;">
-        <div style="background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 22px 24px;">
-          <h2 style="margin: 0; font-size: 19px;">Nueva Solicitud de Publicación — Vakania</h2>
-          <p style="margin: 6px 0 0; font-size: 13px; color: #93c5fd;">${escapeHtml(planLabel)}</p>
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 660px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
+        <div style="background: #12213f; color: #fff; padding: 20px 24px;">
+          <h2 style="margin: 0; font-size: 18px;">Nueva Solicitud Directa — Vakania (${escapeHtml(referenceCode)})</h2>
+          <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">
+            Plan: ${escapeHtml(planConfig.label)} (S/${planConfig.pricePen}) · Estado: ${escapeHtml(nextStatus)}
+          </p>
         </div>
-        <div style="padding: 22px 24px; font-size: 13px; color: #1e293b; line-height: 1.6;">
-          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;">
-            <p style="margin: 4px 0;"><strong>Empresa / RUC:</strong> ${escapeHtml(companyDisplay)}</p>
-            <p style="margin: 4px 0;"><strong>Título de la Vacante:</strong> ${escapeHtml(cleanTitle)}</p>
-            <p style="margin: 4px 0;"><strong>Ubicación / Modalidad:</strong> ${escapeHtml(cleanLocation)} • ${escapeHtml(cleanModality)}</p>
-            <p style="margin: 4px 0;"><strong>Sector:</strong> ${escapeHtml(cleanSector)} | <strong>Sueldo:</strong> ${escapeHtml(cleanSalary)}</p>
-            <p style="margin: 4px 0;"><strong>Contacto Obligatorio:</strong> ${escapeHtml(cleanContact)}</p>
-            <p style="margin: 4px 0;"><strong>Vigencia / Cierre:</strong> ${escapeHtml(date || expiresAt)} (publicar hasta <code>${escapeHtml(expiresAt)}</code>)</p>
-            ${cleanTools.length ? `<p style="margin: 4px 0;"><strong>Herramientas:</strong> ${escapeHtml(cleanTools.join(', '))}</p>` : ''}
+        <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
+          <div style="background: #f6f8fb; border: 1px solid #dce4ef; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;">
+            <p style="margin: 4px 0;"><strong>Empresa:</strong> ${escapeHtml(cleanCompany)} (${escapeHtml(rucCorpStatus)})</p>
+            <p style="margin: 4px 0;"><strong>Cargo:</strong> ${escapeHtml(cleanTitle)}</p>
+            <p style="margin: 4px 0;"><strong>Ubicación / Modalidad / Categoría:</strong> ${escapeHtml(cleanLocation)} · ${escapeHtml(cleanModality)} · ${escapeHtml(cleanCategory)}</p>
+            <p style="margin: 4px 0;"><strong>Sueldo:</strong> ${escapeHtml(cleanSalary || 'No especificado')} | <strong>Cierre:</strong> ${escapeHtml(cleanClosingDate)}</p>
+            <p style="margin: 4px 0;"><strong>Canal de postulación:</strong> ${escapeHtml(cleanApplicationUrl)}</p>
+            <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanEmail || '-')} · ${escapeHtml(cleanPhone || '-')}</p>
+            <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${planConfig.pricePen}</p>
           </div>
-
-          <p><strong>Descripción:</strong><br/>${escapeHtml(description).replace(/\n/g, '<br/>')}</p>
-          <p><strong>Requisitos:</strong><br/>${escapeHtml(requirements).replace(/\n/g, '<br/>')}</p>
-
-          <div style="margin: 16px 0; text-align: center;">
-            ${replyEmail ? `
-              <a href="mailto:${encodeURIComponent(replyEmail)}?subject=${encodeURIComponent('Aprobación de vacante en Vakania: ' + cleanTitle)}"
-                 style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 10px 18px; border-radius: 8px; margin: 4px;">
-                Responder al Empleador (${escapeHtml(replyEmail)})
-              </a>
-            ` : ''}
-            ${waDigits ? `
-              <a href="https://wa.me/${waDigits}" target="_blank"
-                 style="display: inline-block; background: #16a34a; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 10px 18px; border-radius: 8px; margin: 4px;">
-                Escribir por WhatsApp (${escapeHtml(waDigits)})
-              </a>
-            ` : ''}
-          </div>
-
+          <p><strong>Descripción:</strong><br/>${escapeHtml(cleanDescription).replace(/\n/g, '<br/>')}</p>
+          <p><strong>Requisitos:</strong><br/>${escapeHtml(cleanRequirements).replace(/\n/g, '<br/>')}</p>
           ${renderAuditEmailHtml(audit)}
-
-          <div style="margin-top: 16px; border: 1px solid #cbd5e1; border-radius: 10px; background: #0f172a; color: #e2e8f0; padding: 12px 14px;">
-            <div style="font-size: 11px; font-weight: 700; color: #93c5fd; margin-bottom: 6px; text-transform: uppercase;">
-              JSON listo para copiar en backend/data/featured_jobs.json
+          <div style="margin-top: 16px; border: 1px solid #cbd5e1; border-radius: 10px; background: #12213f; color: #e2e8f0; padding: 12px 14px;">
+            <div style="font-size: 11px; font-weight: 700; color: #7de2cf; margin-bottom: 6px; text-transform: uppercase;">
+              JSON para activar tras revisión editorial${planConfig.pricePen > 0 ? ' y pago confirmado' : ''} (backend/data/featured_jobs.json)
             </div>
-            <pre style="margin: 0; font-size: 11px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, Monaco, monospace; color: #f8fafc;">${escapeHtml(featuredJson)}</pre>
+            <pre style="margin: 0; font-size: 11px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, Monaco, monospace;">${escapeHtml(JSON.stringify(activationSnippet, null, 2))}</pre>
           </div>
-
-          <p style="font-size: 11px; color: #64748b; margin-top: 12px;">Enviado el ${escapeHtml(sentAt)} (Hora Lima)</p>
+          <p style="font-size: 11px; color: #60708c; margin-top: 12px;">Enviado el ${escapeHtml(sentAt)} (Hora Lima)</p>
         </div>
       </div>
     `;
 
     const textContent = [
-      'NUEVA VACANTE - VAKANIA',
-      `Plan: ${planLabel}`,
-      `Empresa / RUC: ${companyDisplay}`,
-      `Puesto: ${cleanTitle}`,
-      `Ubicacion: ${cleanLocation} | Modalidad: ${cleanModality}`,
-      `Sector: ${cleanSector} | Sueldo: ${cleanSalary}`,
-      `Contacto: ${cleanContact}`,
-      `Vigencia: ${date || expiresAt}`,
+      `SOLICITUD DIRECTA VAKANIA (${referenceCode})`,
+      `Plan: ${planConfig.label} (S/${planConfig.pricePen}) | Estado: ${nextStatus}`,
+      `Empresa: ${cleanCompany} (${rucCorpStatus})`,
+      `Cargo: ${cleanTitle}`,
+      `Ubicacion: ${cleanLocation} | Modalidad: ${cleanModality} | Categoria: ${cleanCategory}`,
+      `Canal postulacion: ${cleanApplicationUrl}`,
+      `Contacto: ${cleanContactName} | ${cleanEmail} | ${cleanPhone}`,
       '',
       'Descripcion:',
-      description,
+      cleanDescription,
       '',
       'Requisitos:',
-      requirements,
+      cleanRequirements,
       '',
       renderAuditText(audit),
       '',
-      'JSON LISTO PARA featured_jobs.json:',
-      featuredJson
+      JSON.stringify(activationSnippet, null, 2)
     ].join('\n');
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
-      toName: 'Vakania Admin',
-      replyToEmail: replyEmail,
+      toName: 'Vakania Editorial',
+      replyToEmail: cleanEmail || replyEmail || undefined,
       replyToName: cleanCompany,
-      subject: `${riskTitleTag ? riskTitleTag + ' ' : ''}[Publicar Vacante] ${cleanTitle} - ${cleanCompany}`,
+      subject: `${riskTitleTag ? riskTitleTag + ' ' : ''}[${nextStatus.toUpperCase()}] ${cleanTitle} - ${cleanCompany} (${planConfig.label} S/${planConfig.pricePen})`,
       htmlContent,
       textContent
     });
 
     if (!brevoRes.ok) {
-      return res.status(brevoRes.status || 502).json({ error: 'Error al despachar solicitud', details: brevoRes.data });
+      return res.status(brevoRes.status || 502).json({
+        error: 'No se pudo enviar la notificación editorial en este momento.',
+        details: brevoRes.data
+      });
     }
 
-    return res.status(200).json({ success: true, messageId: brevoRes.data?.messageId });
+    return res.status(200).json({
+      success: true,
+      publication: directRecord,
+      referenceCode,
+      status: nextStatus,
+      amountPen: planConfig.pricePen,
+      plan: planConfig,
+      paymentInstructions,
+      persistence: persistenceResult,
+      messageId: brevoRes.data?.messageId
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Error interno del servidor' });
   }

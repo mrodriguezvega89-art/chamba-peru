@@ -26,10 +26,10 @@ def save_to_json(jobs, output_path, sync_stats=None):
     # Filtrar sólo los empleos activos o vigentes
     active_jobs = [j for j in jobs if j.get('is_active', True)]
     
-    # Ordenar estrictamente: Destacadas TOP > Vacantes reales más recientes > Directorio corporativo
+    # Ordenar respetando vacantes destacadas vigentes > vacantes recientes > directorio
     active_jobs.sort(
         key=lambda x: (
-            1 if x.get('is_featured') else 0,
+            1 if (x.get('isFeatured') or x.get('is_featured')) else 0,
             0 if x.get('is_directory') else 1,
             x.get('published_at', '')
         ),

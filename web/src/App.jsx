@@ -159,30 +159,123 @@ const DEPARTMENTS_PERU = [
 
 const PUBLISH_PLANS = [
   {
-    id: 'GRATIS_15',
-    name: '1ra Publicación',
-    price: 'S/ 0',
-    summary: '1 vacante · 15 días en el TOP · Sin costo para empezar',
+    id: 'free',
+    name: 'Primera publicación gratis',
+    price: 'S/0',
+    duration: '7 días',
+    summary: 'Publicación regular',
     buttonLabel: 'Elegir gratis',
     featured: false
   },
   {
-    id: 'PAGADO_S5',
-    name: 'Más elegido · Yape / Plin',
-    price: 'S/ 5',
-    summary: '2 vacantes · 1 mes completo en el TOP',
-    buttonLabel: 'Elegir plan S/ 5',
+    id: 'basic',
+    name: 'Básica',
+    price: 'S/5',
+    duration: '15 días',
+    summary: 'Publicación regular',
+    buttonLabel: 'Elegir Básica',
+    featured: false
+  },
+  {
+    id: 'priority',
+    name: 'Prioritaria',
+    price: 'S/10',
+    duration: '30 días',
+    summary: 'Prioridad por 48 horas',
+    buttonLabel: 'Elegir Prioritaria',
+    featured: false
+  },
+  {
+    id: 'featured',
+    name: 'Destacada',
+    price: 'S/20',
+    duration: '30 días',
+    summary: 'Prioridad por 7 días · Reporte de clics',
+    buttonLabel: 'Elegir Destacada',
     featured: true
   },
   {
-    id: 'PACK_5_S15',
-    name: 'Pack Empresas',
-    price: 'S/ 15',
-    summary: 'Hasta 5 vacantes · 1 mes en el TOP · reporte de clics',
-    buttonLabel: 'Elegir pack S/ 15',
+    id: 'recruiter',
+    name: 'Pack reclutador',
+    price: 'S/25',
+    duration: '3 vacantes',
+    summary: '15 días por vacante',
+    buttonLabel: 'Elegir Pack',
     featured: false
   }
 ];
+
+function getSalaryBadge(salary) {
+  const text = String(salary || '').trim();
+  const hasAmount = /S\/\s*\d|S\/\.\s*\d|\d[\d,.\s]*(?:soles|PEN)|\$\s*\d|\d[\d,.\s]*USD|USD\s*\d/i.test(text);
+
+  return {
+    label: hasAmount ? text : 'Sueldo a convenir',
+    variant: hasAmount ? 'salary-confirmed' : 'salary-undisclosed'
+  };
+}
+
+function getJobOriginMeta(job, nowMs = Date.now()) {
+  if (!job) {
+    return {
+      sourceType: 'api',
+      sourceLabel: '',
+      plan: 'api',
+      isPriorityActive: false,
+      isFeaturedActive: false,
+      isVerified: false,
+      badgeVariant: null
+    };
+  }
+
+  const rawSourceType = job.sourceType || job.source_type;
+  const rawSource = String(job.sourceName || job.source_name || job.source || '').trim();
+  const isDirect =
+    rawSourceType === 'direct' ||
+    Boolean(job.is_direct_apply) ||
+    /publicad[oa].*vakania|directa.*vakania/i.test(rawSource);
+  const sourceType = isDirect ? 'direct' : 'api';
+  const plan = String(job.plan || (job.isFeatured || job.is_featured ? 'featured' : isDirect ? 'free' : 'api')).toLowerCase();
+
+  const rawPriorityUntil = job.priorityUntil || job.priority_until || null;
+  let hasActivePriorityWindow = false;
+  if (rawPriorityUntil) {
+    const ts = Date.parse(String(rawPriorityUntil));
+    if (!Number.isNaN(ts)) {
+      hasActivePriorityWindow = ts > nowMs;
+    }
+  } else if (isDirect && (job.isFeatured || job.is_featured)) {
+    hasActivePriorityWindow = true;
+  }
+
+  const isFeaturedActive = isDirect && plan === 'featured' && hasActivePriorityWindow;
+  const isPriorityActive = isDirect && plan === 'priority' && hasActivePriorityWindow;
+
+  // Un pago nunca otorga Verificada automáticamente
+  const isVerified = isDirect
+    ? Boolean(job.isVerified ?? job.is_verified ?? false)
+    : Boolean(job.isVerified ?? job.is_verified ?? (rawSource && (job.apply_url || job.applicationUrl)));
+
+  const sourceLabel = isDirect
+    ? (rawSource && /vakania/i.test(rawSource) ? rawSource : 'Publicada directamente en Vakania')
+    : (rawSource ? `Fuente: ${rawSource}` : 'Fuente externa');
+
+  const badgeVariant = isFeaturedActive
+    ? 'featured'
+    : isPriorityActive
+      ? 'priority'
+      : null;
+
+  return {
+    sourceType,
+    sourceLabel,
+    plan,
+    isPriorityActive,
+    isFeaturedActive,
+    isVerified,
+    badgeVariant
+  };
+}
 
 const parseInitialUrlState = () => {
   const defaults = {
@@ -196,7 +289,10 @@ const parseInitialUrlState = () => {
   try {
     if (typeof window === 'undefined') return defaults;
     const params = new URLSearchParams(window.location.search);
-    const urlId = params.get('id')?.trim() || null;
+    const pathname = window.location.pathname || '/';
+    const pathMatch = pathname.match(/^\/vacante\/([^/?#]+)/i);
+    const pathId = pathMatch ? decodeURIComponent(pathMatch[1]).trim() : null;
+    const urlId = params.get('id')?.trim() || pathId || null;
     const urlQ = params.get('q')?.trim() || '';
     const urlSector = params.get('sector')?.trim() || '';
     const urlDep = params.get('departamento')?.trim() || '';
@@ -279,10 +375,17 @@ const parseSpanishDateToIso = (raw) => {
   return '';
 };
 
-const isJobExpired = (job, todayStr) => {
+const isJobExpired = (job, todayStr, nowMs = Date.now()) => {
   if (!job || job.is_active === false) return true;
-  if (job.expires_at) {
-    const iso = parseSpanishDateToIso(String(job.expires_at));
+  if (job.status && job.status !== 'active') return true;
+  const rawExp = job.expiresAt || job.expires_at;
+  if (rawExp) {
+    const expStr = String(rawExp).trim();
+    if (expStr.includes('T')) {
+      const ts = Date.parse(expStr);
+      if (!Number.isNaN(ts) && ts < nowMs) return true;
+    }
+    const iso = parseSpanishDateToIso(expStr);
     if (iso && iso < todayStr) return true;
   }
   return false;
@@ -434,23 +537,27 @@ export default function App() {
     message: ''
   });
 
-  const [planType, setPlanType] = useState('GRATIS_15');
+  const [planType, setPlanType] = useState('free');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [pubResult, setPubResult] = useState(null);
   const [submitError, setSubmitError] = useState('');
   const [pubForm, setPubForm] = useState({
-    company: '',
+    companyName: '',
     ruc: '',
+    companyEmail: '',
+    contactName: '',
+    contactPhone: '',
     title: '',
     location: 'Lima',
-    sector: 'Empresas Privadas Perú',
+    category: 'Empresas Privadas Perú',
     modality: 'Tiempo Completo',
     salary: '',
     tools: '',
+    applicationUrl: '',
     description: '',
     requirements: '',
-    contact: '',
-    date: ''
+    closingDate: ''
   });
 
   const [visibleCount, setVisibleCount] = useState(30);
@@ -505,8 +612,9 @@ export default function App() {
     setShowContactModal(true);
   };
 
-  const openPublishWithPlan = (selectedPlan = 'GRATIS_15') => {
+  const openPublishWithPlan = (selectedPlan = 'free') => {
     setPlanType(selectedPlan);
+    setPubResult(null);
     setSubmitSuccess(false);
     setSubmitError('');
     setShowPublishModal(true);
@@ -556,6 +664,38 @@ export default function App() {
         keepalive: true
       });
     } catch { /* noop */ }
+  };
+
+  // Medición de clics para vacantes destacadas (antes de abrir el enlace externo, sin datos personales)
+  const trackApplyClick = (job, origin = getJobOriginMeta(job)) => {
+    if (!job?.id) return;
+    const isFeaturedPlan = origin?.plan === 'featured' || Boolean(job.isFeatured || job.is_featured);
+    if (isFeaturedPlan) {
+      const payload = JSON.stringify({
+        jobId: String(job.id),
+        date: new Date().toISOString(),
+        sourceType: origin.sourceType,
+        plan: origin.plan
+      });
+      let sentViaBeacon = false;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          const blob = new Blob([payload], { type: 'application/json' });
+          sentViaBeacon = navigator.sendBeacon('/api/job-clicks', blob);
+        }
+      } catch { /* noop */ }
+      if (!sentViaBeacon) {
+        try {
+          fetch('/api/job-clicks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+            keepalive: true
+          }).catch(() => {});
+        } catch { /* noop */ }
+      }
+    }
+    trackJobClick(job.id);
   };
 
   // Actualizar vacantes en vivo (/api/live-jobs)
@@ -728,7 +868,8 @@ export default function App() {
       if (highlightedJobId) params.set('id', highlightedJobId);
 
       const qs = params.toString();
-      const targetPathAndSearch = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      const basePath = /^\/vacante\//i.test(window.location.pathname) ? '/' : window.location.pathname;
+      const targetPathAndSearch = qs ? `${basePath}?${qs}` : basePath;
       const currentPathAndSearch = `${window.location.pathname}${window.location.search}`;
       if (targetPathAndSearch !== currentPathAndSearch) {
         window.history.replaceState({}, '', targetPathAndSearch);
@@ -936,6 +1077,7 @@ export default function App() {
   const { activeCatalogCount, facetCounts, filteredJobs, hiddenPublicMatchesCount } = useMemo(() => {
     const queryNorm = normalize(searchTerm);
     const rawTokens = queryNorm.split(' ').filter(Boolean);
+    const nowMs = Date.now();
     const todayStr = new Date().toISOString().split('T')[0];
 
     const isExplicitPublicSearch = rawTokens.some((token) =>
@@ -945,7 +1087,7 @@ export default function App() {
         'produce', 'mvcs', 'mtpe', 'minjus', 'minam', 'servir', 'cas', 'gobierno', 'estado'].some((k) => token.includes(k) || k.includes(token))
     );
 
-    const activeJobs = jobs.filter((job) => !isJobExpired(job, todayStr));
+    const activeJobs = jobs.filter((job) => !isJobExpired(job, todayStr, nowMs));
 
     const counts = {
       Lima: 0,
@@ -1065,10 +1207,8 @@ export default function App() {
       if (dateFilter === 'week' && !isJobWithinDays(job.published_at, 7)) continue;
 
       const effectiveOnlySalary = onlyWithSalary || quickFilter === 'salary';
-      if (effectiveOnlySalary) {
-        if (!job.salary || job.salary.includes('No especificado') || job.salary.includes('A convenir') || job.salary.includes('A tratar')) {
-          continue;
-        }
+      if (effectiveOnlySalary && getSalaryBadge(job.salary).variant !== 'salary-confirmed') {
+        continue;
       }
 
       // Mostrar sector público si está activo o seleccionado explícitamente
@@ -1077,11 +1217,25 @@ export default function App() {
         continue;
       }
 
-      scoredVisible.push({ job, titleScore, descScore });
+      const origin = getJobOriginMeta(job, nowMs);
+      const isPurePublicSearch =
+        quickFilter === 'public' ||
+        isExplicitPublicSearch ||
+        selectedSector === 'Sector Público' ||
+        selectedSector === 'Legal y Sector Público';
+
+      // Prioridad solo dentro de la misma categoría/ubicación y sin inyectar vacantes privadas en convocatorias públicas
+      let baseTier = origin.sourceType === 'direct' ? 1 : 0;
+      if (origin.sourceType === 'direct' && !(isPurePublicSearch && !isPub)) {
+        if (origin.isFeaturedActive) baseTier = 3;
+        else if (origin.isPriorityActive) baseTier = 2;
+      }
+
+      scoredVisible.push({ job, titleScore, descScore, baseTier });
     }
 
     const hasSearchQuery = rawTokens.length > 0;
-    scoredVisible.sort((a, b) => {
+    const compareWithTier = (tierKey) => (a, b) => {
       if (hasSearchQuery) {
         const aInTitle = a.titleScore > 0 ? 1 : 0;
         const bInTitle = b.titleScore > 0 ? 1 : 0;
@@ -1089,15 +1243,44 @@ export default function App() {
         if (a.titleScore !== b.titleScore) return b.titleScore - a.titleScore;
         if (a.descScore !== b.descScore) return b.descScore - a.descScore;
       }
-      if (a.job.is_featured && !b.job.is_featured) return -1;
-      if (!a.job.is_featured && b.job.is_featured) return 1;
-      return (b.job.published_at || '').localeCompare(a.job.published_at || '');
+      if (a[tierKey] !== b[tierKey]) return b[tierKey] - a[tierKey];
+      const aDate = String(a.job.publishedAt || a.job.published_at || '');
+      const bDate = String(b.job.publishedAt || b.job.published_at || '');
+      return bDate.localeCompare(aDate);
+    };
+
+    scoredVisible.sort(compareWithTier('baseTier'));
+
+    // Límite razonable de vacantes prioritarias/destacadas visibles en la cabecera de cada listado
+    const MAX_FEATURED_VISIBLE = 2;
+    const MAX_PROMOTED_VISIBLE = 3;
+    let keptFeatured = 0;
+    let keptPromoted = 0;
+    const cappedVisible = scoredVisible.map((entry) => {
+      let effectiveTier = entry.baseTier;
+      if (entry.baseTier === 3) {
+        if (keptFeatured < MAX_FEATURED_VISIBLE && keptPromoted < MAX_PROMOTED_VISIBLE) {
+          keptFeatured += 1;
+          keptPromoted += 1;
+        } else {
+          effectiveTier = 1;
+        }
+      } else if (entry.baseTier === 2) {
+        if (keptPromoted < MAX_PROMOTED_VISIBLE) {
+          keptPromoted += 1;
+        } else {
+          effectiveTier = 1;
+        }
+      }
+      return { ...entry, effectiveTier };
     });
+
+    cappedVisible.sort(compareWithTier('effectiveTier'));
 
     return {
       activeCatalogCount: activeJobs.length,
       facetCounts: counts,
-      filteredJobs: scoredVisible.map((entry) => entry.job),
+      filteredJobs: cappedVisible.map((entry) => entry.job),
       hiddenPublicMatchesCount: hiddenPubCount
     };
   }, [
@@ -1231,9 +1414,13 @@ export default function App() {
   // Renderizado del detalle de vacante (Desktop sticky + Hoja inferior móvil)
   const renderJobDetail = () => {
     if (!selectedJob) return null;
-    const isDirect = !!selectedJob.is_direct_apply || !!selectedJob.is_featured || !!selectedJob.employer_email;
-    const hasAppliedSelected = isDirect && !!appliedJobs[selectedJob.id];
-    const targetEmail = selectedJob.employer_email || (selectedJob.apply_url && selectedJob.apply_url.startsWith('mailto:') ? selectedJob.apply_url.replace('mailto:', '').split('?')[0] : '');
+    const origin = getJobOriginMeta(selectedJob);
+    const salaryBadge = getSalaryBadge(selectedJob.salary);
+    const isDirect = origin.sourceType === 'direct' || Boolean(selectedJob.employer_email);
+    const hasAppliedSelected = isDirect && Boolean(appliedJobs[selectedJob.id]);
+    const rawApplyUrl = selectedJob.applicationUrl || selectedJob.apply_url || '';
+    const hasExternalApplyUrl = /^https?:\/\//i.test(rawApplyUrl);
+    const targetEmail = selectedJob.employer_email || selectedJob.companyEmail || (rawApplyUrl.startsWith('mailto:') ? rawApplyUrl.replace('mailto:', '').split('?')[0] : '');
     const isSavedSelected = savedJobs.includes(selectedJob.id);
 
     const detectedSoftware = [];
@@ -1357,27 +1544,34 @@ export default function App() {
     const mailtoApplyUrl = `mailto:${targetEmail || 'copinsa.ingenieros@gmail.com'}?cc=${ADMIN_EMAIL}&subject=${encodeURIComponent(`Postulación para ${selectedJob.title}`)}`;
     const sublineItems = [
       `${selectedJob.location || 'Perú'}`,
-      selectedJob.contract_type || 'Tiempo completo',
-      selectedJob.sector || null,
-      selectedJob.salary || null,
+      selectedJob.contract_type || selectedJob.modality || 'Tiempo completo',
+      selectedJob.sector || selectedJob.category || null,
+      salaryBadge.label,
       selectedJob.expires_at ? `Cierre: ${selectedJob.expires_at}` : null
     ].filter(Boolean);
 
     return (
       <div className="detail-content">
         <div className="detail-company justify-between">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="company-logo">{getCompanyInitials(selectedJob.company)}</span>
             <span className="truncate font-bold text-[#354766]">{selectedJob.company}</span>
-            <span className={`tag ${selectedJob.is_featured ? 'featured' : 'verified'}`}>
-              {selectedJob.is_featured ? '★ Destacada' : '✓ Verificada'}
-            </span>
+            {origin.badgeVariant === 'featured' && (
+              <span className="tag featured">★ Destacada</span>
+            )}
+            {origin.badgeVariant === 'priority' && (
+              <span className="tag priority">Prioritaria</span>
+            )}
+            {origin.isVerified && (
+              <span className="tag verified">✓ Verificada</span>
+            )}
+            <span className="tag">{origin.sourceLabel}</span>
           </div>
           {showMobileDetail && (
             <button
               type="button"
               onClick={() => setShowMobileDetail(false)}
-              className="sm:hidden p-1.5 rounded-full bg-slate-100 text-slate-600 hover:text-slate-900"
+              className="sm:hidden p-2 rounded-full bg-slate-100 text-slate-600 hover:text-slate-900 min-w-[44px] min-h-[44px] flex items-center justify-center"
               aria-label="Cerrar detalle"
             >
               <X className="w-4 h-4" />
@@ -1394,27 +1588,28 @@ export default function App() {
         </div>
 
         <div className="apply-row">
-          {isDirect ? (
+          {hasExternalApplyUrl ? (
+            <a
+              href={rawApplyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackApplyClick(selectedJob, origin)}
+              className="vk-button"
+            >
+              <span>Postular en web oficial</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          ) : (
             <button
               type="button"
               onClick={() => {
+                trackApplyClick(selectedJob, origin);
                 document.getElementById('inline-cv-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
               className="vk-button"
             >
               <span>{hasAppliedSelected ? 'CV Enviado — Ver estado' : 'Postular con CV ahora →'}</span>
             </button>
-          ) : (
-            <a
-              href={selectedJob.apply_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => trackJobClick(selectedJob.id || selectedJob.title)}
-              className="vk-button"
-            >
-              <span>Postular en web oficial</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
           )}
 
           <button
@@ -1484,7 +1679,7 @@ export default function App() {
           </>
         )}
 
-        {isDirect && (
+        {isDirect && Boolean(targetEmail) && (
           <div id="inline-cv-form" className="mt-6 p-4 rounded-xl border border-[#dce4ef] bg-[#f8fafd] space-y-3">
             {hasAppliedSelected && !applySuccess ? (
               <div className="text-center py-2 space-y-2">
@@ -1577,8 +1772,10 @@ export default function App() {
             <path d="m9 12 2 2 4-4" />
           </svg>
           <span>
-            {selectedJob.source ? `Fuente: ${selectedJob.source}. ` : ''}
-            Esta ficha reúne información para ayudarte a decidir. La postulación se realiza directamente con <strong>{selectedJob.company}</strong>.
+            <strong>{origin.sourceLabel}.</strong>{' '}
+            {origin.sourceType === 'direct'
+              ? <>Publicada directamente en Vakania. La postulación se gestiona directo con <strong>{selectedJob.company}</strong>.</>
+              : <>Conserva título, sueldo y fuente originales de la oferta externa. La postulación se realiza en la web oficial de <strong>{selectedJob.company}</strong>.</>}
           </span>
         </div>
       </div>
@@ -1674,9 +1871,10 @@ export default function App() {
             <button
               className="vk-button vk-button-primary vk-button-small"
               type="button"
-              onClick={() => openPublishWithPlan('GRATIS_15')}
+              onClick={() => openPublishWithPlan('free')}
             >
-              Publicar vacante
+              <span className="cta-label-desktop">Publicar vacante</span>
+              <span className="cta-label-mobile">Publicar</span>
             </button>
 
             <button
@@ -1836,23 +2034,27 @@ export default function App() {
         <section className="quick-filters" aria-label="Búsquedas rápidas">
           <div className="vk-container">
             <span className="quick-label">Explora por tipo</span>
-            <div className="filter-pills" role="list">
-              {[
-                { id: 'all', label: 'Todas las vacantes' },
-                { id: 'private', label: 'Sector privado' },
-                { id: 'public', label: 'Sector público' },
-                { id: 'remote', label: 'Remoto' },
-                { id: 'salary', label: 'Con sueldo publicado' }
-              ].map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  className={`filter-pill ${quickFilter === pill.id ? 'active' : ''}`}
-                  onClick={() => applyQuickFilter(pill.id)}
-                >
-                  {pill.label}
-                </button>
-              ))}
+            <div className="filter-pills-wrap">
+              <div className="filter-pills" role="list">
+                {[
+                  { id: 'all', label: 'Todas las vacantes' },
+                  { id: 'private', label: 'Sector privado' },
+                  { id: 'public', label: 'Sector público' },
+                  { id: 'remote', label: 'Remoto' },
+                  { id: 'salary', label: 'Con sueldo publicado' }
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={quickFilter === pill.id}
+                    className={`filter-pill ${quickFilter === pill.id ? 'active' : ''}`}
+                    onClick={() => applyQuickFilter(pill.id)}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              <span className="filter-scroll-hint" aria-hidden="true">→</span>
             </div>
           </div>
         </section>
@@ -2064,57 +2266,79 @@ export default function App() {
               {!loading && !error && displayedJobs.map((job) => {
                 const isSaved = savedJobs.includes(job.id);
                 const isSelected = selectedJob?.id === job.id;
+                const origin = getJobOriginMeta(job);
+                const salaryBadge = getSalaryBadge(job.salary);
                 const factLocation = job.location || 'Perú';
-                const factModality = job.contract_type || 'Tiempo completo';
+                const factModality = job.contract_type || job.modality || 'Tiempo completo';
 
                 return (
                   <article
                     key={job.id}
                     id={`job-${job.id}`}
                     className={`job-card ${isSelected ? 'selected' : ''}`}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`Ver ${job.title}`}
-                    onClick={() => handleOpenJob(job)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
+                  >
+                    <a
+                      className="job-card-link"
+                      href={`/vacante/${encodeURIComponent(job.id)}`}
+                      aria-current={isSelected ? 'true' : undefined}
+                      aria-label={`Ver vacante ${job.title} en ${job.company}`}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                         e.preventDefault();
                         handleOpenJob(job);
-                      }
-                    }}
-                  >
-                    <div className="job-card-top">
-                      <span className={`tag ${job.is_featured ? 'featured' : 'verified'}`}>
-                        {job.is_featured ? '★ Destacada' : '✓ Verificada'}
-                      </span>
-                      <button
-                        className={`save-icon ${isSaved ? 'is-saved' : ''}`}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleSaveJob(job.id);
-                        }}
-                        aria-label={isSaved ? 'Quitar de guardados' : 'Guardar empleo'}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 24 24">
-                          <path d="M6.75 3.75h10.5a1.5 1.5 0 0 1 1.5 1.5v15l-6.75-3.9-6.75 3.9v-15a1.5 1.5 0 0 1 1.5-1.5Z" />
-                        </svg>
-                      </button>
-                    </div>
+                      }}
+                    >
+                      <div className="job-card-top">
+                        {origin.badgeVariant === 'featured' && (
+                          <span className="tag featured">★ Destacada</span>
+                        )}
+                        {origin.badgeVariant === 'priority' && (
+                          <span className="tag priority">Prioritaria</span>
+                        )}
+                        {origin.isVerified && (
+                          <span className="tag verified">✓ Verificada</span>
+                        )}
+                        {!origin.badgeVariant && !origin.isVerified && (
+                          <span className="tag">
+                            {origin.sourceType === 'direct' ? 'Publicación directa' : 'Vacante'}
+                          </span>
+                        )}
+                      </div>
 
-                    <h3>{job.title}</h3>
-                    <p className="job-company">
-                      <i className="company-dot"></i>
-                      <span className="truncate">{job.company}</span>
-                    </p>
+                      <h3 className="job-title" title={job.title}>
+                        {job.title}
+                      </h3>
 
-                    <div className="job-facts">
-                      {job.salary && <span className="fact money">{job.salary}</span>}
-                      <span className="fact">{factLocation}</span>
-                      <span className="fact">{factModality}</span>
-                    </div>
+                      <p className="job-company">
+                        <i className="company-dot" aria-hidden="true"></i>
+                        <span className="truncate">{job.company}</span>
+                      </p>
 
-                    <p className="job-time">{formatDate(job.published_at, job.published_relative)}</p>
+                      <div className="job-facts">
+                        <span className={`fact ${salaryBadge.variant}`}>{salaryBadge.label}</span>
+                        <span className="fact">{factLocation}</span>
+                        <span className="fact">{factModality}</span>
+                      </div>
+
+                      <div className="job-card-footer">
+                        <p className="job-time">{formatDate(job.published_at, job.published_relative)}</p>
+                        {origin.sourceLabel && (
+                          <span className="job-source-meta">{origin.sourceLabel}</span>
+                        )}
+                      </div>
+                    </a>
+
+                    <button
+                      className={`save-job-button ${isSaved ? 'is-saved' : ''}`}
+                      type="button"
+                      onClick={() => toggleSaveJob(job.id)}
+                      aria-label={isSaved ? `Quitar ${job.title} de guardados` : `Guardar vacante ${job.title}`}
+                      aria-pressed={isSaved}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M6.75 3.75h10.5a1.5 1.5 0 0 1 1.5 1.5v15l-6.75-3.9-6.75 3.9v-15a1.5 1.5 0 0 1 1.5-1.5Z" />
+                      </svg>
+                    </button>
                   </article>
                 );
               })}
@@ -2166,9 +2390,9 @@ export default function App() {
               <button
                 type="button"
                 className="text-link bg-transparent border-0 p-0"
-                onClick={() => openPublishWithPlan('GRATIS_15')}
+                onClick={() => openPublishWithPlan('free')}
               >
-                ¿Tienes una empresa? Publica gratis tu 1ra vacante <span>→</span>
+                ¿Tienes una empresa? Empieza gratis con tu primera vacante <span>→</span>
               </button>
             </div>
             <ol className="steps">
@@ -2201,27 +2425,28 @@ export default function App() {
         <section className="employers" id="empresa">
           <div className="vk-container employer-card">
             <div className="employer-copy">
-              <span className="eyebrow eyebrow-light">Para empresas y reclutadores</span>
-              <h2>Conecta tu vacante con personas que están buscando.</h2>
-              <p>Publica, destaca y mide el alcance de tus oportunidades con un proceso simple y revisión editorial.</p>
+              <span className="eyebrow eyebrow-light">PARA EMPRESAS Y RECLUTADORES</span>
+              <h2>Publica una vacante desde S/5</h2>
+              <p>Empieza gratis con tu primera vacante. Si necesitas más visibilidad, elige una publicación prioritaria o destacada.</p>
               <ul>
-                <li>Publicación validada en menos de 24 h</li>
-                <li>Enlace directo a tu canal de postulación</li>
-                <li>Posición destacada y reporte de clics</li>
+                <li>Revisión editorial en menos de 24 horas.</li>
+                <li>Enlace directo a tu canal oficial de postulación.</li>
+                <li>Visibilidad por ciudad y especialidad.</li>
+                <li>Estadísticas de clics para vacantes destacadas.</li>
               </ul>
             </div>
             <div className="employer-offer">
-              <span>Planes desde</span>
-              <strong>S/ 5</strong>
-              <p>por 2 vacantes · 1 mes en el TOP</p>
+              <span>Planes económicos</span>
+              <strong>Desde S/5</strong>
+              <p>o empieza gratis con 7 días en el listado normal</p>
               <button
                 className="vk-button vk-button-light"
                 type="button"
-                onClick={() => openPublishWithPlan('GRATIS_15')}
+                onClick={() => openPublishWithPlan('free')}
               >
-                Publicar gratis / Ver planes <span>→</span>
+                Publicar vacante <span>→</span>
               </button>
-              <small>1ra publicación 100% gratis (15 días en el TOP).</small>
+              <small>Primera publicación gratis · Sin comisión por postulante</small>
             </div>
           </div>
         </section>
@@ -2287,8 +2512,8 @@ export default function App() {
           </div>
           <div>
             <strong>Empresas</strong>
-            <button type="button" onClick={() => openPublishWithPlan('GRATIS_15')}>Publicar vacante gratis</button>
-            <button type="button" onClick={() => openPublishWithPlan('PAGADO_S5')}>Planes desde S/ 5</button>
+            <button type="button" onClick={() => openPublishWithPlan('free')}>Primera publicación gratis</button>
+            <button type="button" onClick={() => openPublishWithPlan('basic')}>Planes desde S/5</button>
             <button type="button" onClick={() => openContactModal('Contacto comercial / Empresas')}>Contacto comercial</button>
           </div>
         </div>
@@ -2303,74 +2528,140 @@ export default function App() {
 
       {/* 9. Modal de Planes y Publicación para Empresas */}
       {showPublishModal && (() => {
+        const selectedPlanObj = PUBLISH_PLANS.find((p) => p.id === planType) || PUBLISH_PLANS[0];
+
+        const resetPubModal = () => {
+          setShowPublishModal(false);
+          setSubmitSuccess(false);
+          setPubResult(null);
+          setSubmitError('');
+          setPubForm({
+            companyName: '',
+            ruc: '',
+            companyEmail: '',
+            contactName: '',
+            contactPhone: '',
+            title: '',
+            location: 'Lima',
+            category: 'Empresas Privadas Perú',
+            modality: 'Tiempo Completo',
+            salary: '',
+            tools: '',
+            applicationUrl: '',
+            description: '',
+            requirements: '',
+            closingDate: ''
+          });
+        };
+
         const handleDirectSubmit = async (e) => {
           e.preventDefault();
-          if (!pubForm.company.trim() || !pubForm.title.trim() || !pubForm.contact.trim() || !pubForm.description.trim() || !pubForm.requirements.trim()) {
-            setSubmitError('Por favor completa todos los campos obligatorios marcados con *.');
+          if (
+            !pubForm.companyName.trim() ||
+            !pubForm.companyEmail.trim() ||
+            !pubForm.contactName.trim() ||
+            !pubForm.title.trim() ||
+            !pubForm.location.trim() ||
+            !pubForm.modality.trim() ||
+            !pubForm.closingDate.trim() ||
+            !pubForm.applicationUrl.trim() ||
+            !pubForm.description.trim() ||
+            !pubForm.requirements.trim()
+          ) {
+            setSubmitError('Completa todos los campos obligatorios (*) incluyendo fecha de cierre, correo corporativo y canal oficial de postulación.');
             return;
           }
 
           setIsSubmitting(true);
           setSubmitError('');
 
-          const payload = {
-            _subject: `[Nueva Vacante Vakania] ${pubForm.title} - ${pubForm.company}`,
-            _replyto: pubForm.contact.includes('@') ? pubForm.contact.trim() : ADMIN_EMAIL,
-            _template: 'table',
-            'Plan Seleccionado': planType,
-            'Empresa o RUC': `${pubForm.company.trim()}${pubForm.ruc.trim() ? ` (RUC: ${pubForm.ruc.trim()})` : ''}`,
-            'Título de la Vacante': pubForm.title.trim(),
-            'Ubicación': pubForm.location,
-            Sector: pubForm.sector,
-            Modalidad: pubForm.modality,
-            'Sueldo Referencial': pubForm.salary.trim() || 'A convenir',
-            Herramientas: pubForm.tools.trim() || '-',
-            Contacto: pubForm.contact.trim(),
-            Descripción: pubForm.description.trim(),
-            Requisitos: pubForm.requirements.trim(),
-            'Fecha Límite': pubForm.date.trim()
+          const apiBody = {
+            companyName: pubForm.companyName.trim(),
+            ruc: pubForm.ruc.trim(),
+            companyEmail: pubForm.companyEmail.trim(),
+            contactName: pubForm.contactName.trim(),
+            contactPhone: pubForm.contactPhone.trim(),
+            title: pubForm.title.trim(),
+            location: pubForm.location,
+            category: pubForm.category,
+            modality: pubForm.modality,
+            salary: pubForm.salary.trim(),
+            tools: pubForm.tools.trim(),
+            applicationUrl: pubForm.applicationUrl.trim(),
+            description: pubForm.description.trim(),
+            requirements: pubForm.requirements.trim(),
+            closingDate: pubForm.closingDate.trim(),
+            plan: planType,
+            clientMeta: getClientMeta()
           };
 
           try {
-            const brevoRes = await fetch('/api/publish-job', {
+            const apiRes = await fetch('/api/publish-job', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({
-                company: pubForm.company.trim(),
-                ruc: pubForm.ruc.trim(),
-                title: pubForm.title.trim(),
-                location: pubForm.location,
-                sector: pubForm.sector,
-                modality: pubForm.modality,
-                salary: pubForm.salary.trim(),
-                tools: pubForm.tools.trim(),
-                contact: pubForm.contact.trim(),
-                description: pubForm.description.trim(),
-                requirements: pubForm.requirements.trim(),
-                date: pubForm.date.trim(),
-                planType,
-                clientMeta: getClientMeta()
-              })
+              body: JSON.stringify(apiBody)
             });
-            if (brevoRes.ok) {
+
+            const contentType = apiRes.headers.get('content-type') || '';
+            const apiData = contentType.includes('application/json') ? await apiRes.json() : null;
+
+            if (apiRes.ok && apiData?.success) {
+              setPubResult(apiData);
               setSubmitSuccess(true);
               setIsSubmitting(false);
               return;
             }
-          } catch (brevoErr) {
-            console.warn('API /api/publish-job no disponible, usando respaldo:', brevoErr);
+
+            if (apiRes.status === 400 || apiRes.status === 409) {
+              setSubmitError(apiData?.error || 'Revisa los datos ingresados antes de continuar.');
+              setIsSubmitting(false);
+              return;
+            }
+          } catch (apiErr) {
+            console.warn('API /api/publish-job no disponible, usando respaldo:', apiErr);
           }
+
+          const fallbackPayload = {
+            _subject: `[Nueva Vacante Vakania] ${pubForm.title} - ${pubForm.companyName}`,
+            _replyto: pubForm.companyEmail.trim() || ADMIN_EMAIL,
+            _template: 'table',
+            Plan: `${selectedPlanObj.name} (${selectedPlanObj.price})`,
+            Empresa: `${pubForm.companyName.trim()}${pubForm.ruc.trim() ? ` (RUC: ${pubForm.ruc.trim()})` : ''}`,
+            Contacto: `${pubForm.contactName.trim()} · ${pubForm.companyEmail.trim()} · ${pubForm.contactPhone.trim() || '-'}`,
+            Puesto: pubForm.title.trim(),
+            'Ubicación / Categoría': `${pubForm.location} · ${pubForm.category} · ${pubForm.modality}`,
+            Sueldo: pubForm.salary.trim() || 'Sueldo a convenir',
+            'Canal oficial': pubForm.applicationUrl.trim(),
+            'Fecha de cierre': pubForm.closingDate.trim(),
+            Descripción: pubForm.description.trim(),
+            Requisitos: pubForm.requirements.trim()
+          };
 
           try {
             const res = await fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify(payload)
+              body: JSON.stringify(fallbackPayload)
             });
-            if (res.ok) setSubmitSuccess(true);
-            else throw new Error('Error en respuesta');
+            if (res.ok) {
+              const isFree = planType === 'free';
+              setPubResult({
+                referenceCode: `VK-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+                status: isFree ? 'pending_review' : 'pending_payment',
+                amountPen: isFree ? 0 : parseInt(selectedPlanObj.price.replace(/\D/g, ''), 10) || 0,
+                plan: { id: selectedPlanObj.id, label: selectedPlanObj.name },
+                paymentInstructions: {
+                  gatewayConfigured: false,
+                  contactEmail: ADMIN_EMAIL,
+                  instructionsText: `Para activar tu plan, coordina el abono indicando el código de referencia al correo ${ADMIN_EMAIL}.`
+                }
+              });
+              setSubmitSuccess(true);
+            } else {
+              throw new Error('Error en respuesta');
+            }
           } catch {
-            setSubmitError(`Hubo un inconveniente de red. Escríbenos a ${ADMIN_EMAIL} para activarla hoy mismo.`);
+            setSubmitError(`Hubo un inconveniente de red. Escríbenos a ${ADMIN_EMAIL} para gestionar tu publicación.`);
           } finally {
             setIsSubmitting(false);
           }
@@ -2378,12 +2669,12 @@ export default function App() {
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0a162a]/60 backdrop-blur-sm overflow-y-auto">
-            <div className="bg-white rounded-[20px] max-w-3xl w-full p-6 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="bg-white rounded-[20px] max-w-5xl w-full p-5 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[92vh] overflow-y-auto">
               <button
                 type="button"
-                onClick={() => { setShowPublishModal(false); setSubmitSuccess(false); }}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center"
-                aria-label="Cerrar"
+                onClick={resetPubModal}
+                className="absolute top-4 right-4 w-10 h-10 rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center"
+                aria-label="Cerrar modal de publicación"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2393,95 +2684,167 @@ export default function App() {
                   <div className="w-14 h-14 bg-[#e8f6f2] text-[#0b6b5c] rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle2 className="w-8 h-8" />
                   </div>
-                  <h3 className="text-2xl font-extrabold text-[#12213f]">¡Vacante enviada con éxito!</h3>
-                  <p className="text-sm text-[#60708c] max-w-md mx-auto">
-                    Recibimos la solicitud de <strong>{pubForm.company}</strong> para <strong>{pubForm.title}</strong>. La revisaremos y te contactaremos a <strong>{pubForm.contact}</strong> en menos de 24 horas.
-                  </p>
+                  <h3 className="text-2xl font-extrabold text-[#12213f]">
+                    {pubResult?.status === 'pending_payment'
+                      ? 'Solicitud registrada · Pendiente de pago'
+                      : 'Vacante enviada a revisión editorial'}
+                  </h3>
+                  <div className="max-w-lg mx-auto text-sm text-[#4f5f79] space-y-3 text-left bg-[#f6f8fb] border border-[#dce4ef] rounded-2xl p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#e4eaf3]">
+                      <span className="font-bold text-[#12213f]">Código: {pubResult?.referenceCode || 'En registro'}</span>
+                      <span className="tag priority">
+                        Estado: {pubResult?.status === 'pending_payment' ? 'pending_payment' : 'pending_review'}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed">
+                      <strong>Empresa:</strong> {pubForm.companyName} · <strong>Cargo:</strong> {pubForm.title}
+                      <br />
+                      <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({selectedPlanObj.price})
+                    </p>
+                    {pubResult?.status === 'pending_payment' ? (
+                      <div className="p-3 rounded-xl bg-white border border-[#dce4ef] space-y-1.5 text-xs">
+                        <p className="font-bold text-[#12213f] mb-1">
+                          Monto exacto a abonar: S/{pubResult.amountPen} PEN
+                        </p>
+                        {pubResult.paymentInstructions?.yapeNumber && (
+                          <p><strong>Yape:</strong> {pubResult.paymentInstructions.yapeNumber}</p>
+                        )}
+                        {pubResult.paymentInstructions?.plinNumber && (
+                          <p><strong>Plin:</strong> {pubResult.paymentInstructions.plinNumber}</p>
+                        )}
+                        {pubResult.paymentInstructions?.holderName && (
+                          <p><strong>Titular:</strong> {pubResult.paymentInstructions.holderName}</p>
+                        )}
+                        <p className="text-[#53627e] leading-relaxed">
+                          {pubResult.paymentInstructions?.instructionsText ||
+                            `La vacante permanecerá en estado pending_payment hasta confirmar el pago y completar la revisión editorial en ${pubResult.paymentInstructions?.contactEmail || ADMIN_EMAIL}.`}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[#53627e]">
+                        Validaremos RUC / correo corporativo y canal oficial en menos de 24 horas. Al aprobarse pasará a estado activo por 7 días en el listado normal.
+                      </p>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowPublishModal(false);
-                      setSubmitSuccess(false);
-                      setPubForm({
-                        company: '', ruc: '', title: '', location: 'Lima',
-                        sector: 'Empresas Privadas Perú', modality: 'Tiempo Completo',
-                        salary: '', tools: '', description: '', requirements: '', contact: '', date: ''
-                      });
-                    }}
+                    onClick={resetPubModal}
                     className="vk-button vk-button-primary"
                   >
-                    Cerrar y volver al portal
+                    Cerrar y volver a la bolsa
                   </button>
                 </div>
               ) : (
                 <form onSubmit={handleDirectSubmit} className="space-y-4">
                   <div>
-                    <span className="eyebrow">Para empresas</span>
+                    <span className="eyebrow">PARA EMPRESAS Y RECLUTADORES</span>
                     <h2 className="text-2xl sm:text-3xl font-extrabold text-[#12213f] tracking-tight mt-1 mb-1">
-                      Publica una vacante con claridad.
+                      Publicar vacante
                     </h2>
                     <p className="text-sm text-[#60708c]">
-                      Elige el nivel de visibilidad adecuado. Todas las publicaciones pasan revisión antes de activarse.
+                      Selecciona el plan para tu convocatoria. Revisamos RUC o correo corporativo antes de activar la publicación.
                     </p>
                   </div>
 
-                  {/* Selector de 3 planes accesibles para atraer empresas */}
-                  <div className="plans-grid">
+                  {/* Cuadrícula adaptativa de los 5 planes */}
+                  <div className="plans-grid" role="radiogroup" aria-label="Planes de publicación">
                     {PUBLISH_PLANS.map((plan) => {
                       const active = planType === plan.id;
                       return (
                         <article
                           key={plan.id}
-                          onClick={() => setPlanType(plan.id)}
                           className={`plan-card ${active ? 'active' : ''}`}
+                          onClick={() => setPlanType(plan.id)}
                         >
                           <span>{plan.name}</span>
                           <strong>{plan.price}</strong>
+                          <p className="!mb-1 font-semibold text-[#12213f]">{plan.duration}</p>
                           <p>{plan.summary}</p>
                           <button
                             type="button"
-                            onClick={() => setPlanType(plan.id)}
-                            className={`vk-button vk-button-small w-full ${active || plan.featured ? 'vk-button-primary' : 'vk-button-secondary'}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPlanType(plan.id);
+                            }}
+                            aria-pressed={active}
+                            className={`vk-button vk-button-small w-full ${active ? 'vk-button-primary' : 'vk-button-secondary'}`}
                           >
-                            {active ? 'Plan seleccionado ✓' : plan.buttonLabel}
+                            {active ? 'Seleccionado ✓' : plan.buttonLabel}
                           </button>
                         </article>
                       );
                     })}
                   </div>
 
+                  <p className="text-xs text-[#53627e] bg-[#f6f8fb] border border-[#e3e9f2] rounded-xl px-3.5 py-2.5 leading-relaxed">
+                    La prioridad se aplica dentro de la categoría y ubicación seleccionadas. Las convocatorias oficiales y vacantes provenientes de fuentes externas conservan su fuente visible.
+                  </p>
+
                   {submitError && (
-                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-[#c83d3d] text-xs font-semibold">
+                    <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-[#c83d3d] text-xs font-semibold">
                       {submitError}
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <input
                       type="text"
                       required
+                      aria-label="Razón social o empresa"
                       placeholder="Razón social o empresa *"
-                      value={pubForm.company}
-                      onChange={(e) => setPubForm({ ...pubForm, company: e.target.value })}
+                      value={pubForm.companyName}
+                      onChange={(e) => setPubForm({ ...pubForm, companyName: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
                       type="text"
                       maxLength={11}
-                      placeholder="RUC de empresa (recomendado)"
+                      aria-label="RUC de empresa"
+                      placeholder="RUC (11 dígitos, recomendado)"
                       value={pubForm.ruc}
                       onChange={(e) => setPubForm({ ...pubForm, ruc: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
                     <input
+                      type="email"
+                      required
+                      aria-label="Correo corporativo de empresa"
+                      placeholder="Correo corporativo o contacto *"
+                      value={pubForm.companyEmail}
+                      onChange={(e) => setPubForm({ ...pubForm, companyEmail: e.target.value })}
+                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
+                    />
+                    <input
                       type="text"
                       required
-                      placeholder="Título de la vacante *"
+                      aria-label="Nombre de persona de contacto"
+                      placeholder="Nombre de contacto / RRHH *"
+                      value={pubForm.contactName}
+                      onChange={(e) => setPubForm({ ...pubForm, contactName: e.target.value })}
+                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
+                    />
+                    <input
+                      type="tel"
+                      aria-label="Teléfono o WhatsApp de contacto"
+                      placeholder="Teléfono / WhatsApp (opcional)"
+                      value={pubForm.contactPhone}
+                      onChange={(e) => setPubForm({ ...pubForm, contactPhone: e.target.value })}
+                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      aria-label="Cargo o título de la vacante"
+                      placeholder="Cargo / Título del puesto *"
                       value={pubForm.title}
                       onChange={(e) => setPubForm({ ...pubForm, title: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <select
+                      aria-label="Ciudad o departamento"
                       value={pubForm.location}
                       onChange={(e) => setPubForm({ ...pubForm, location: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
@@ -2492,12 +2855,10 @@ export default function App() {
                         <option key={dep} value={dep}>{dep}</option>
                       ))}
                     </select>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <select
-                      value={pubForm.sector}
-                      onChange={(e) => setPubForm({ ...pubForm, sector: e.target.value })}
+                      aria-label="Categoría o sector"
+                      value={pubForm.category}
+                      onChange={(e) => setPubForm({ ...pubForm, category: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
                     >
                       {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
@@ -2505,6 +2866,7 @@ export default function App() {
                       ))}
                     </select>
                     <select
+                      aria-label="Modalidad"
                       value={pubForm.modality}
                       onChange={(e) => setPubForm({ ...pubForm, modality: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
@@ -2517,7 +2879,8 @@ export default function App() {
                     </select>
                     <input
                       type="text"
-                      placeholder="Sueldo (ej. S/ 2,500 - S/ 3,200)"
+                      aria-label="Sueldo referencial"
+                      placeholder="Sueldo (ej. S/ 2,500 o A convenir)"
                       value={pubForm.salary}
                       onChange={(e) => setPubForm({ ...pubForm, salary: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
@@ -2528,25 +2891,32 @@ export default function App() {
                     <input
                       type="text"
                       required
-                      placeholder="Correo RRHH, WhatsApp o URL oficial *"
-                      value={pubForm.contact}
-                      onChange={(e) => setPubForm({ ...pubForm, contact: e.target.value })}
+                      aria-label="URL oficial de postulación o correo corporativo"
+                      placeholder="URL oficial de postulación o correo corporativo *"
+                      value={pubForm.applicationUrl}
+                      onChange={(e) => setPubForm({ ...pubForm, applicationUrl: e.target.value })}
                       className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                     />
-                    <input
-                      type="text"
-                      required
-                      placeholder="Fecha límite (ej. 2026-12-30) *"
-                      value={pubForm.date}
-                      onChange={(e) => setPubForm({ ...pubForm, date: e.target.value })}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="pub-closing-date" className="text-xs font-semibold text-[#53627e] whitespace-nowrap">
+                        Cierre *:
+                      </label>
+                      <input
+                        id="pub-closing-date"
+                        type="date"
+                        required
+                        value={pubForm.closingDate}
+                        onChange={(e) => setPubForm({ ...pubForm, closingDate: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                      />
+                    </div>
                   </div>
 
                   <textarea
                     rows="2"
                     required
-                    placeholder="Descripción y funciones del puesto *"
+                    aria-label="Descripción del puesto"
+                    placeholder="Descripción y funciones principales del puesto *"
                     value={pubForm.description}
                     onChange={(e) => setPubForm({ ...pubForm, description: e.target.value })}
                     className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-none"
@@ -2555,6 +2925,7 @@ export default function App() {
                   <textarea
                     rows="2"
                     required
+                    aria-label="Requisitos del puesto"
                     placeholder="Requisitos del puesto *"
                     value={pubForm.requirements}
                     onChange={(e) => setPubForm({ ...pubForm, requirements: e.target.value })}
@@ -2563,7 +2934,9 @@ export default function App() {
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                     <small className="text-xs text-[#60708c]">
-                      Activación y coordinación de pago seguro (Yape, Plin o Culqi) en menos de 24 h.
+                      {planType === 'free'
+                        ? 'Plan gratis (1 vez por RUC/dominio corporativo): entra en revisión editorial.'
+                        : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
                     </small>
                     <button
                       type="submit"
@@ -2571,7 +2944,7 @@ export default function App() {
                       className="vk-button vk-button-primary shrink-0"
                     >
                       {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                      <span>{isSubmitting ? 'Enviando...' : 'Enviar solicitud'}</span>
+                      <span>{isSubmitting ? 'Enviando...' : 'Enviar publicación'}</span>
                     </button>
                   </div>
                 </form>

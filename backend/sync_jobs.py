@@ -138,25 +138,42 @@ def run_synchronization():
     all_jobs = []
     sync_stats = {}
 
-    # 0. Vacantes Destacadas / Patrocinadas reales publicadas por empleadores
+    # 0. Vacantes directas activas publicadas en Vakania (respetando status, expiresAt y priorityUntil por plan)
     try:
         featured_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "featured_jobs.json")
         if os.path.exists(featured_file):
             with open(featured_file, "r", encoding="utf-8") as f:
                 featured_data = json.load(f)
-                active_featured = []
+                active_direct = []
                 for fj in featured_data:
-                    exp = parse_spanish_date_str(fj.get("expires_at") or "") or (fj.get("expires_at") or "")
-                    if not re.match(r"^\d{4}-\d{2}-\d{2}$", exp) or exp >= today_str:
-                        fj["is_featured"] = True
-                        fj["is_directory"] = False
-                        active_featured.append(fj)
-                all_jobs.extend(active_featured)
-                sync_stats["featured"] = len(active_featured)
-                print(f"[Featured] {len(active_featured)} vacantes destacadas cargadas en el TOP.")
+                    st = (fj.get("status") or ("active" if fj.get("is_active", True) else "expired")).lower()
+                    if st != "active":
+                        continue
+                    raw_exp = fj.get("expiresAt") or fj.get("expires_at") or ""
+                    exp = parse_spanish_date_str(raw_exp[:10] if raw_exp else "") or (raw_exp[:10] if len(raw_exp) >= 10 else "")
+                    if re.match(r"^\d{4}-\d{2}-\d{2}$", exp) and exp < today_str:
+                        fj["status"] = "expired"
+                        fj["is_active"] = False
+                        continue
+                    fj.setdefault("sourceType", "direct")
+                    fj.setdefault("sourceName", "Publicada directamente en Vakania")
+                    fj.setdefault("source", fj["sourceName"])
+                    fj["is_directory"] = False
+                    # Nunca forzar is_featured / isVerified por defecto; respetar plan y priorityUntil
+                    pri_until = (fj.get("priorityUntil") or "")
+                    pri_active = bool(pri_until and pri_until >= now_iso_sec)
+                    plan_id = (fj.get("plan") or ("featured" if fj.get("isFeatured") or fj.get("is_featured") else "basic")).lower()
+                    fj["plan"] = plan_id
+                    fj["isFeatured"] = bool(plan_id == "featured" and pri_active)
+                    fj["is_featured"] = fj["isFeatured"]
+                    fj["isVerified"] = bool(fj.get("isVerified", False))
+                    active_direct.append(fj)
+                all_jobs.extend(active_direct)
+                sync_stats["direct_active"] = len(active_direct)
+                print(f"[Direct] {len(active_direct)} vacantes directas activas cargadas.")
     except Exception as e:
-        sync_stats["featured"] = 0
-        print(f"[Error] Falló la carga de vacantes destacadas: {e}")
+        sync_stats["direct_active"] = 0
+        print(f"[Error] Falló la carga de vacantes directas: {e}")
 
     # 1. Fuentes dinámicas 100% reales con enlace directo al puesto
     extractors = [
@@ -262,11 +279,11 @@ def run_synchronization():
             if j.get("is_active") and not unique_jobs[jid].get("is_active"):
                 unique_jobs[jid] = j
 
-    # Ordenar: Destacadas TOP > Más recientes
+    # Ordenar por prioridad vigente dentro de su nivel y fecha de publicación
     final_jobs = list(unique_jobs.values())
     final_jobs.sort(
         key=lambda x: (
-            1 if x.get("is_featured") else 0,
+            1 if (x.get("isFeatured") or x.get("is_featured")) else 0,
             x.get("published_at", "")
         ),
         reverse=True

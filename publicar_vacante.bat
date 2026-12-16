@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 > nul
-title Publicador de Vacantes Oficiales - Chamba Perú
+title Publicador de Vacantes Directas - Vakania Perú
 cls
 echo ==========================================================
-echo    PORTAL DE EMPLEOS PERU - PUBLICADOR DE VACANTES
+echo    VAKANIA PERU - BOLSA DE EMPLEOS Y PUBLICACION DIRECTA
 echo ==========================================================
 echo.
 cd /d "D:\Antigravity\chamba-peru"
