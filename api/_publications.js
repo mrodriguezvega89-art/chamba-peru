@@ -133,24 +133,24 @@ export function hasConfiguredPaymentGateway() {
 export function getPaymentInstructions(planConfig, referenceCode) {
   const yapeNumber = process.env.PAYMENT_YAPE_NUMBER || process.env.VITE_PAYMENT_YAPE_NUMBER || '';
   const plinNumber = process.env.PAYMENT_PLIN_NUMBER || process.env.VITE_PAYMENT_PLIN_NUMBER || '';
-  const holderName = process.env.PAYMENT_HOLDER_NAME || process.env.VITE_PAYMENT_HOLDER_NAME || 'Vakania Perú';
-  const contactEmail = process.env.PAYMENT_CONFIRM_EMAIL || 'todoventasperu@outlook.com.pe';
+  const holderName = process.env.PAYMENT_HOLDER_NAME || process.env.VITE_PAYMENT_HOLDER_NAME || 'Michel E. Rodriguez V.';
+  const contactEmail = process.env.PAYMENT_CONFIRM_EMAIL || process.env.ADMIN_EMAIL || 'todoventasperu@outlook.com.pe';
   const whatsappNumber = process.env.PAYMENT_WHATSAPP_NUMBER || '';
+  const qrImageUrl = process.env.PAYMENT_QR_URL || '/yape-qr.jpg';
 
   return {
     gatewayConfigured: hasConfiguredPaymentGateway(),
     currency: 'PEN',
     amountPen: planConfig.pricePen,
     referenceCode,
-    channelsConfigured: Boolean(yapeNumber || plinNumber || whatsappNumber),
+    channelsConfigured: Boolean(qrImageUrl || yapeNumber || plinNumber),
+    qrImageUrl: qrImageUrl || null,
     yapeNumber: yapeNumber || null,
     plinNumber: plinNumber || null,
     holderName,
     contactEmail,
     whatsappNumber: whatsappNumber || null,
-    instructionsText: (yapeNumber || plinNumber)
-      ? `Realiza el abono exacto de S/${planConfig.pricePen} con referencia ${referenceCode} y envía la constancia a ${contactEmail}. Tu vacante pasará a activa tras confirmar el pago y la revisión editorial.`
-      : `Configura las variables PAYMENT_YAPE_NUMBER / PAYMENT_PLIN_NUMBER o credenciales de Culqi/MercadoPago para mostrar el número o pasarela aquí. Mientras tanto, confirmaremos el pago de S/${planConfig.pricePen} (ref. ${referenceCode}) al correo ${contactEmail} antes de activar la publicación.`
+    instructionsText: `Escanea el QR de Yape (titular ${holderName}) por S/${planConfig.pricePen} indicando el código ${referenceCode} y envía la constancia al correo ${contactEmail}. Tu vacante se activará tras validar el abono y completar la revisión editorial.`
   };
 }
 

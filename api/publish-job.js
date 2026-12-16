@@ -183,7 +183,7 @@ export default async function handler(req, res) {
       persistDirectPublication(directRecord)
     ]);
 
-    const adminEmail = 'todoventasperu@outlook.com.pe';
+    const adminEmail = process.env.ADMIN_EMAIL || 'todoventasperu@outlook.com.pe';
     const sentAt = now.toLocaleString('es-PE', { timeZone: 'America/Lima' });
     const paymentInstructions = planConfig.pricePen > 0
       ? getPaymentInstructions(planConfig, referenceCode)

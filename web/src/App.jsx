@@ -2654,8 +2654,10 @@ export default function App() {
                 plan: { id: selectedPlanObj.id, label: selectedPlanObj.name },
                 paymentInstructions: {
                   gatewayConfigured: false,
+                  holderName: 'Michel E. Rodriguez V.',
+                  qrImageUrl: '/yape-qr.jpg',
                   contactEmail: ADMIN_EMAIL,
-                  instructionsText: `Para activar tu plan, coordina el abono indicando el código de referencia al correo ${ADMIN_EMAIL}.`
+                  instructionsText: `Escanea el QR de Yape (titular Michel E. Rodriguez V.) e indica el código de referencia al enviar la constancia al correo ${ADMIN_EMAIL}.`
                 }
               });
               setSubmitSuccess(true);
@@ -2704,22 +2706,31 @@ export default function App() {
                       <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({selectedPlanObj.price})
                     </p>
                     {pubResult?.status === 'pending_payment' ? (
-                      <div className="p-3 rounded-xl bg-white border border-[#dce4ef] space-y-1.5 text-xs">
-                        <p className="font-bold text-[#12213f] mb-1">
+                      <div className="p-3.5 rounded-xl bg-white border border-[#dce4ef] space-y-2.5 text-xs">
+                        <p className="font-bold text-[#12213f] text-sm text-center mb-0">
                           Monto exacto a abonar: S/{pubResult.amountPen} PEN
                         </p>
+                        {(pubResult.paymentInstructions?.qrImageUrl || '/yape-qr.jpg') && (
+                          <div className="flex flex-col items-center gap-1.5 py-2">
+                            <img
+                              src={pubResult.paymentInstructions?.qrImageUrl || '/yape-qr.jpg'}
+                              alt={`Código QR Yape de ${pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}`}
+                              className="w-48 max-w-full rounded-xl border border-[#dce4ef] shadow-sm"
+                            />
+                            <span className="font-semibold text-[#12213f]">
+                              Titular Yape: {pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}
+                            </span>
+                          </div>
+                        )}
                         {pubResult.paymentInstructions?.yapeNumber && (
                           <p><strong>Yape:</strong> {pubResult.paymentInstructions.yapeNumber}</p>
                         )}
                         {pubResult.paymentInstructions?.plinNumber && (
                           <p><strong>Plin:</strong> {pubResult.paymentInstructions.plinNumber}</p>
                         )}
-                        {pubResult.paymentInstructions?.holderName && (
-                          <p><strong>Titular:</strong> {pubResult.paymentInstructions.holderName}</p>
-                        )}
                         <p className="text-[#53627e] leading-relaxed">
                           {pubResult.paymentInstructions?.instructionsText ||
-                            `La vacante permanecerá en estado pending_payment hasta confirmar el pago y completar la revisión editorial en ${pubResult.paymentInstructions?.contactEmail || ADMIN_EMAIL}.`}
+                            `La vacante permanecerá en estado pending_payment hasta confirmar el abono y completar la revisión editorial en ${pubResult.paymentInstructions?.contactEmail || ADMIN_EMAIL}.`}
                         </p>
                       </div>
                     ) : (

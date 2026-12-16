@@ -24,7 +24,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const adminEmail = 'todoventasperu@outlook.com.pe';
+    const adminEmail = process.env.ADMIN_EMAIL || 'todoventasperu@outlook.com.pe';
     const sentAt = new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' });
     const waDigits = cleanPhone.replace(/\D/g, '');
     const waLink = waDigits.length >= 9
