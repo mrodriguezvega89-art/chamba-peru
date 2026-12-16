@@ -42,11 +42,20 @@ export default async function handler(req, res) {
     const rawClosingDate = body.closingDate || body.date || '';
     const rawTools = body.tools || '';
     const rawPlan = body.plan || body.planType || 'free';
+    const rawPackRef = String(body.packReferenceCode || '').trim().toUpperCase();
+    const parsedPackSlot = parseInt(body.packSlot, 10) || 1;
 
     const planConfig = resolvePlan(rawPlan);
     if (!planConfig) {
       return res.status(400).json({ error: 'El plan seleccionado no es válido.' });
     }
+
+    const isPackFollowup =
+      planConfig.id === 'recruiter' &&
+      /^VK-[A-Z0-9]{4,12}$/.test(rawPackRef) &&
+      parsedPackSlot >= 2 &&
+      parsedPackSlot <= planConfig.slots;
+    const effectivePackSlot = planConfig.id === 'recruiter' ? (isPackFollowup ? parsedPackSlot : 1) : 1;
 
     const cleanCompany = String(rawCompany).trim();
     const cleanTitle = String(rawTitle).trim();
@@ -140,11 +149,14 @@ export default async function handler(req, res) {
 
     // Flujo de estados:
     // 2. Nace en "pending_review"
-    // 5. Si plan gratis: permanece en "pending_review" para revisión editorial (o pasa a active al aprobarse; si no requiere pasarela)
-    // 6. Si plan pagado: cambia a "pending_payment" y no se activa hasta confirmar pago
-    const nextStatus = planConfig.id === 'free' ? 'pending_review' : 'pending_payment';
+    // 5. Si plan gratis (o cupo adicional de un Pack ya asociado): permanece en "pending_review" para revisión editorial
+    // 6. Si plan pagado (cupo 1): cambia a "pending_payment" y no se activa hasta confirmar pago
+    const effectivePricePen = isPackFollowup ? 0 : planConfig.pricePen;
+    const nextStatus = (planConfig.id === 'free' || isPackFollowup) ? 'pending_review' : 'pending_payment';
     const previewDates = computeLifecycleDates(planConfig, now);
-    const referenceCode = `VK-${generatedId.slice(0, 8).toUpperCase()}`;
+    const baseReferenceCode = `VK-${generatedId.slice(0, 8).toUpperCase()}`;
+    const referenceCode = isPackFollowup ? `${rawPackRef}-V${effectivePackSlot}` : baseReferenceCode;
+    const packGroupCode = planConfig.id === 'recruiter' ? (isPackFollowup ? rawPackRef : referenceCode) : null;
 
     const directRecord = {
       id: generatedId,
@@ -166,6 +178,8 @@ export default async function handler(req, res) {
       closingDate: parsedClosingIso,
 
       plan: planConfig.id,
+      packReferenceCode: packGroupCode,
+      packSlot: effectivePackSlot,
       status: nextStatus,
 
       publishedAt: null,
@@ -206,12 +220,12 @@ export default async function handler(req, res) {
 
     const adminEmail = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const sentAt = now.toLocaleString('es-PE', { timeZone: 'America/Lima' });
-    const paymentInstructions = planConfig.pricePen > 0
+    const paymentInstructions = effectivePricePen > 0
       ? getPaymentInstructions(planConfig, referenceCode)
       : null;
 
-    const resumeUrl = planConfig.pricePen > 0
-      ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${planConfig.pricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(cleanCompany)}&cargo=${encodeURIComponent(cleanTitle)}&correo=${encodeURIComponent(cleanEmail || '')}`
+    const resumeUrl = effectivePricePen > 0
+      ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${effectivePricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(cleanCompany)}&cargo=${encodeURIComponent(cleanTitle)}&correo=${encodeURIComponent(cleanEmail || '')}`
       : null;
 
     const riskTitleTag = audit.riskLevel === 'ALTO' ? '⚠️ [POSIBLE VPN]' : audit.riskLevel === 'MEDIO' ? '⚡ [REVISAR IP]' : '';
@@ -220,12 +234,18 @@ export default async function handler(req, res) {
       emailDomain ? (hasCorpEmail ? `Correo corporativo: @${emailDomain}` : `Dominio público: @${emailDomain} (validar manualmente)`) : 'Sin correo'
     ].join(' · ');
 
+    const planSummaryHeader = isPackFollowup
+      ? `Vacante ${effectivePackSlot}/3 de Pack Reclutador ${rawPackRef} (pago único S/25 asociado) · Estado: ${nextStatus}`
+      : planConfig.id === 'recruiter'
+        ? `Plan: ${planConfig.label} 1/3 (S/${effectivePricePen}) · Estado: ${nextStatus}`
+        : `Plan: ${planConfig.label} (S/${effectivePricePen}) · Estado: ${nextStatus}`;
+
     const htmlContent = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 660px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
         <div style="background: #12213f; color: #fff; padding: 20px 24px;">
           <h2 style="margin: 0; font-size: 18px;">Nueva Solicitud Directa — Vakania (${escapeHtml(referenceCode)})</h2>
           <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">
-            Plan: ${escapeHtml(planConfig.label)} (S/${planConfig.pricePen}) · Estado: ${escapeHtml(nextStatus)}
+            ${escapeHtml(planSummaryHeader)}
           </p>
         </div>
         <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
@@ -236,14 +256,14 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Sueldo:</strong> ${escapeHtml(cleanSalary || 'No especificado')} | <strong>Cierre:</strong> ${escapeHtml(cleanClosingDate)}</p>
             <p style="margin: 4px 0;"><strong>Canal de postulación:</strong> ${escapeHtml(cleanApplicationUrl)}</p>
             <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanEmail || '-')} · ${escapeHtml(cleanPhone || '-')}</p>
-            <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${planConfig.pricePen}</p>
+            <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · cupo ${effectivePackSlot}/${planConfig.slots} · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${effectivePricePen}${isPackFollowup ? ` (Cubierto por Pack ${escapeHtml(rawPackRef)})` : ''}</p>
           </div>
           <p><strong>Descripción:</strong><br/>${escapeHtml(cleanDescription).replace(/\n/g, '<br/>')}</p>
           <p><strong>Requisitos:</strong><br/>${escapeHtml(cleanRequirements).replace(/\n/g, '<br/>')}</p>
           ${renderAuditEmailHtml(audit)}
           <div style="margin-top: 16px; border: 1px solid #cbd5e1; border-radius: 10px; background: #12213f; color: #e2e8f0; padding: 12px 14px;">
             <div style="font-size: 11px; font-weight: 700; color: #7de2cf; margin-bottom: 6px; text-transform: uppercase;">
-              JSON para activar tras revisión editorial${planConfig.pricePen > 0 ? ' y pago confirmado' : ''} (backend/data/featured_jobs.json)
+              JSON para activar tras revisión editorial${effectivePricePen > 0 || isPackFollowup ? ' y pago del pack/aviso confirmado' : ''} (backend/data/featured_jobs.json)
             </div>
             <pre style="margin: 0; font-size: 11px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, Monaco, monospace;">${escapeHtml(JSON.stringify(activationSnippet, null, 2))}</pre>
           </div>
@@ -254,7 +274,7 @@ export default async function handler(req, res) {
 
     const textContent = [
       `SOLICITUD DIRECTA VAKANIA (${referenceCode})`,
-      `Plan: ${planConfig.label} (S/${planConfig.pricePen}) | Estado: ${nextStatus}`,
+      planSummaryHeader,
       `Empresa: ${cleanCompany} (${rucCorpStatus})`,
       `Cargo: ${cleanTitle}`,
       `Ubicacion: ${cleanLocation} | Modalidad: ${cleanModality} | Categoria: ${cleanCategory}`,
@@ -272,12 +292,16 @@ export default async function handler(req, res) {
       JSON.stringify(activationSnippet, null, 2)
     ].join('\n');
 
+    const adminSubject = isPackFollowup
+      ? `${riskTitleTag ? riskTitleTag + ' ' : ''}[PACK ${effectivePackSlot}/3 · ${rawPackRef}] ${cleanTitle} - ${cleanCompany}`
+      : `${riskTitleTag ? riskTitleTag + ' ' : ''}[${nextStatus.toUpperCase()}] ${cleanTitle} - ${cleanCompany} (${planConfig.label} S/${effectivePricePen})`;
+
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
       toName: 'Vakania Editorial',
       replyToEmail: cleanEmail || replyEmail || undefined,
       replyToName: cleanCompany,
-      subject: `${riskTitleTag ? riskTitleTag + ' ' : ''}[${nextStatus.toUpperCase()}] ${cleanTitle} - ${cleanCompany} (${planConfig.label} S/${planConfig.pricePen})`,
+      subject: adminSubject,
       htmlContent,
       textContent
     });
@@ -289,19 +313,24 @@ export default async function handler(req, res) {
       });
     }
 
-    // Enviar acuse con enlace directo de retorno al solicitante cuando elige un plan pago
-    if (planConfig.pricePen > 0 && cleanEmail && resumeUrl) {
+    // Enviar acuse con enlace directo al solicitante (pago pendiente o vacante adicional de Pack)
+    if (effectivePricePen > 0 && cleanEmail && resumeUrl) {
+      const packInfoHtml = planConfig.id === 'recruiter'
+        ? `<p style="background: #f0f9f6; border: 1px solid #bbdfd6; border-radius: 10px; padding: 10px 12px; color: #0b6b5c;"><strong>Pack Reclutador (3 vacantes):</strong> esta es tu vacante <strong>1 de 3</strong>. Con el mismo botón de abajo puedes volver en cualquier momento para registrar tus otras <strong>2 vacantes</strong> con el código <strong>${escapeHtml(referenceCode)}</strong> sin volver a pagar.</p>`
+        : '';
+
       const applicantHtml = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
           <div style="background: #102a4c; color: #ffffff; padding: 20px 24px;">
             <h2 style="margin: 0; font-size: 18px;">Solicitud recibida — Código ${escapeHtml(referenceCode)}</h2>
             <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">
-              Plan ${escapeHtml(planConfig.label)} · Monto exacto: S/${planConfig.pricePen} PEN
+              Plan ${escapeHtml(planConfig.label)} · Monto exacto: S/${effectivePricePen} PEN
             </p>
           </div>
           <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
             <p>Hola <strong>${escapeHtml(cleanContactName)}</strong>,</p>
             <p>Registramos la publicación de <strong>${escapeHtml(cleanTitle)}</strong> para <strong>${escapeHtml(cleanCompany)}</strong> en Vakania.</p>
+            ${packInfoHtml}
             <p>Si cerraste la ventana antes de pagar o subir tu comprobante de Yape, puedes volver en un clic a esa pantalla con este botón:</p>
             <div style="text-align: center; margin: 20px 0;">
               <a href="${escapeHtml(resumeUrl)}" style="display: inline-block; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px;">
@@ -317,8 +346,10 @@ export default async function handler(req, res) {
       const applicantText = [
         `Hola ${cleanContactName},`,
         `Registramos tu vacante "${cleanTitle}" (${cleanCompany}) en Vakania.`,
-        `Codigo: ${referenceCode} | Plan: ${planConfig.label} | Monto: S/${planConfig.pricePen} PEN`,
-        `Para volver al QR de Yape y enviar tu constancia en cualquier momento entra aqui:`,
+        `Codigo: ${referenceCode} | Plan: ${planConfig.label} | Monto: S/${effectivePricePen} PEN`,
+        planConfig.id === 'recruiter'
+          ? `Tu Pack incluye 3 vacantes de 15 dias cada una. Usa el siguiente enlace para subir tu comprobante y registrar tus otras 2 vacantes con el codigo ${referenceCode}:`
+          : `Para volver al QR de Yape y enviar tu constancia en cualquier momento entra aqui:`,
         resumeUrl,
         ``,
         `Consultas: ${adminEmail}`
@@ -333,14 +364,41 @@ export default async function handler(req, res) {
         htmlContent: applicantHtml,
         textContent: applicantText
       }).catch(() => null);
+    } else if (isPackFollowup && cleanEmail) {
+      const packSlotHtml = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
+          <div style="background: #102a4c; color: #ffffff; padding: 20px 24px;">
+            <h2 style="margin: 0; font-size: 18px;">Vacante ${effectivePackSlot}/3 registrada — Pack ${escapeHtml(rawPackRef)}</h2>
+            <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">Sin pago adicional · Cubierta por tu Pack Reclutador</p>
+          </div>
+          <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
+            <p>Hola <strong>${escapeHtml(cleanContactName)}</strong>,</p>
+            <p>Registramos la vacante <strong>${effectivePackSlot} de 3</strong> (<strong>${escapeHtml(cleanTitle)}</strong>) dentro de tu Pack Reclutador <strong>${escapeHtml(rawPackRef)}</strong> (${escapeHtml(referenceCode)}).</p>
+            <p>Pasará por revisión editorial junto con tu pack para quedar activa durante <strong>15 días</strong>.</p>
+            <p style="font-size: 12px; color: #60708c;">Consultas: <a href="mailto:${escapeHtml(adminEmail)}">${escapeHtml(adminEmail)}</a></p>
+          </div>
+        </div>
+      `;
+      await sendViaBrevo({
+        toEmail: cleanEmail,
+        toName: cleanContactName,
+        replyToEmail: adminEmail,
+        replyToName: 'Vakania',
+        subject: `Vacante ${effectivePackSlot}/3 de tu Pack ${rawPackRef} — ${cleanTitle}`,
+        htmlContent: packSlotHtml,
+        textContent: `Hola ${cleanContactName}, registramos tu vacante ${effectivePackSlot}/3 (${cleanTitle}) en tu Pack Reclutador ${rawPackRef} sin costo adicional.`
+      }).catch(() => null);
     }
 
     return res.status(200).json({
       success: true,
+      isPackFollowup,
+      packReferenceCode: packGroupCode,
+      packSlot: effectivePackSlot,
       publication: directRecord,
       referenceCode,
       status: nextStatus,
-      amountPen: planConfig.pricePen,
+      amountPen: effectivePricePen,
       plan: planConfig,
       paymentInstructions,
       resumeUrl,

@@ -166,7 +166,20 @@ const PUBLISH_PLANS = [
     duration: '7 días',
     summary: 'Publicación regular',
     buttonLabel: 'Elegir gratis',
-    featured: false
+    featured: false,
+    slots: 1,
+    highlights: [
+      '7 días en listado normal',
+      '1 vez por RUC o dominio',
+      'Sin prioridad ni Destacada'
+    ],
+    benefits: [
+      'Visible 7 días calendario en el listado regular de tu categoría y departamento.',
+      'Disponible 1 sola vez por empresa (validamos RUC o correo corporativo).',
+      'Incluye revisión editorial en menos de 24 h y enlace directo para postular.',
+      'No incluye posición prioritaria ni etiqueta Destacada.'
+    ],
+    howItWorks: 'Envía tu aviso ahora y pasará a revisión editorial gratuita sin generar cobro.'
   },
   {
     id: 'basic',
@@ -175,7 +188,20 @@ const PUBLISH_PLANS = [
     duration: '15 días',
     summary: 'Publicación regular',
     buttonLabel: 'Elegir Básica',
-    featured: false
+    featured: false,
+    slots: 1,
+    highlights: [
+      '15 días en listado normal',
+      'Enlace directo de postulación',
+      'Para vacantes adicionales'
+    ],
+    benefits: [
+      'Activa durante 15 días en el listado normal de tu categoría y ciudad.',
+      'Revisión editorial en menos de 24 h (ideal tras usar la vacante gratis).',
+      'Enlace directo a tu web oficial o correo para recibir CVs sin comisiones.',
+      'No incluye prioridad ni etiqueta Destacada.'
+    ],
+    howItWorks: 'Al enviar recibirás tu código VK-... y QR Yape por S/5 para activar el aviso.'
   },
   {
     id: 'priority',
@@ -184,7 +210,20 @@ const PUBLISH_PLANS = [
     duration: '30 días',
     summary: 'Prioridad por 48 horas',
     buttonLabel: 'Elegir Prioritaria',
-    featured: false
+    featured: false,
+    slots: 1,
+    highlights: [
+      '48 h arriba en cat./ciudad',
+      '30 días totales de vigencia',
+      'Etiqueta visual "Prioritaria"'
+    ],
+    benefits: [
+      'Posición prioritaria por 48 horas dentro de su categoría y departamento.',
+      'Permanece visible 30 días en total (al vencer las 48 h pasa al listado normal).',
+      'Muestra la etiqueta "Prioritaria" para captar postulantes más rápido.',
+      'Incluye revisión editorial < 24 h y enlace directo oficial.'
+    ],
+    howItWorks: 'La prioridad aplica en tu categoría y ciudad elegidas durante las primeras 48 horas.'
   },
   {
     id: 'featured',
@@ -193,7 +232,20 @@ const PUBLISH_PLANS = [
     duration: '30 días',
     summary: 'Prioridad por 7 días · Reporte de clics',
     buttonLabel: 'Elegir Destacada',
-    featured: true
+    featured: true,
+    slots: 1,
+    highlights: [
+      '7 días arriba en cat./ciudad',
+      'Etiqueta "Destacada"',
+      'Medición de clics al postular'
+    ],
+    benefits: [
+      'Máxima prioridad por 7 días dentro de tu categoría y departamento.',
+      'Permanece activa 30 días en total (al cumplir 7 días pasa al listado normal).',
+      'Etiqueta visual "Destacada" y medición real de clics en "Postular".',
+      'Revisión editorial < 24 h y enlace directo de postulación.'
+    ],
+    howItWorks: 'Ideal para cierres urgentes: obtienes 7 días destacados y métricas de clics.'
   },
   {
     id: 'recruiter',
@@ -202,7 +254,20 @@ const PUBLISH_PLANS = [
     duration: '3 vacantes',
     summary: '15 días por vacante',
     buttonLabel: 'Elegir Pack',
-    featured: false
+    featured: false,
+    slots: 3,
+    highlights: [
+      '3 vacantes independientes',
+      '15 días c/u en listado normal',
+      'Pago único de S/25 por el pack'
+    ],
+    benefits: [
+      'Incluye 3 publicaciones completas (cada una dura 15 días en listado normal).',
+      'Pagas S/25 una sola vez por los 3 cupos (sin posición prioritaria).',
+      'Puedes publicar distintos cargos en diferentes ciudades o sectores.',
+      'Revisión editorial < 24 h y enlace oficial en cada una de las 3 vacantes.'
+    ],
+    howItWorks: 'Llena aquí tu 1.ª vacante para generar tu código VK-...; luego registra tus otras 2 vacantes desde esa misma pantalla sin volver a pagar.'
   }
 ];
 
@@ -572,11 +637,14 @@ export default function App() {
       return {
         referenceCode: p.referenceCode,
         status: 'pending_payment',
+        proofSubmitted: false,
         amountPen: p.amountPen || parseInt(planMeta.price.replace(/\D/g, ''), 10) || 5,
-        plan: { id: planMeta.id, label: planMeta.name },
+        plan: { id: planMeta.id, label: planMeta.name, slots: planMeta.slots || 1 },
         companyName: p.companyName,
         companyEmail: p.companyEmail,
         title: p.title,
+        packSlotsTotal: planMeta.slots || 1,
+        packSubmittedTitles: p.title ? [p.title] : [],
         paymentInstructions: {
           gatewayConfigured: false,
           holderName: 'Michel E. Rodriguez V.',
@@ -653,7 +721,7 @@ export default function App() {
     amountPen: initialUrlState.pendingPayment.amountPen || 5,
     plan: (() => {
       const m = PUBLISH_PLANS.find((item) => item.id === initialUrlState.pendingPayment.planId) || PUBLISH_PLANS[1];
-      return { id: m.id, label: m.name };
+      return { id: m.id, label: m.name, slots: m.slots || 1 };
     })(),
     paymentInstructions: {
       gatewayConfigured: false,
@@ -666,8 +734,12 @@ export default function App() {
   const [copiedRef, setCopiedRef] = useState(false);
   const [proofForm, setProofForm] = useState({ operationNumber: '', notes: '', file: null });
   const [proofSending, setProofSending] = useState(false);
-  const [proofSuccess, setProofSuccess] = useState(false);
+  const [proofSuccess, setProofSuccess] = useState(Boolean(!initialUrlState.pendingPayment && savedPendingPayment?.proofSubmitted));
   const [proofError, setProofError] = useState('');
+  const [packComposerSlot, setPackComposerSlot] = useState(null);
+  const [packSlotSending, setPackSlotSending] = useState(false);
+  const [packSlotError, setPackSlotError] = useState('');
+  const [packSlotForm, setPackSlotForm] = useState(() => createEmptyPubForm('recruiter'));
   const [submitError, setSubmitError] = useState('');
   const [truncatedFieldNotice, setTruncatedFieldNotice] = useState('');
   const [showExtraPubFields, setShowExtraPubFields] = useState(false);
@@ -759,15 +831,20 @@ export default function App() {
 
   const savePendingPaymentState = (resultData, formDataSnapshot) => {
     if (!resultData || resultData.status !== 'pending_payment') return;
+    const slotsTotal = resultData.plan?.slots || (resultData.plan?.id === 'recruiter' ? 3 : 1);
+    const submittedTitles = formDataSnapshot.packSubmittedTitles || (formDataSnapshot.title ? [formDataSnapshot.title] : []);
     const record = {
-      referenceCode: resultData.referenceCode,
+      referenceCode: resultData.packReferenceCode || resultData.referenceCode,
       status: 'pending_payment',
+      proofSubmitted: Boolean(formDataSnapshot.proofSubmitted),
       amountPen: resultData.amountPen,
       plan: resultData.plan,
       paymentInstructions: resultData.paymentInstructions,
       companyName: formDataSnapshot.companyName,
       companyEmail: formDataSnapshot.companyEmail,
       title: formDataSnapshot.title,
+      packSlotsTotal: slotsTotal,
+      packSubmittedTitles: submittedTitles,
       savedAt: Date.now()
     };
     setSavedPendingPayment(record);
@@ -808,7 +885,9 @@ export default function App() {
     setSubmitSuccess(true);
     setSubmitError('');
     setProofError('');
-    setProofSuccess(false);
+    setProofSuccess(Boolean(pendingRecord.proofSubmitted));
+    setPackComposerSlot(null);
+    setPackSlotError('');
     return true;
   };
 
@@ -826,6 +905,8 @@ export default function App() {
     setTruncatedFieldNotice('');
     setShowExtraPubFields(false);
     setClosingDateEdited(false);
+    setPackComposerSlot(null);
+    setPackSlotError('');
     setPubForm((prev) => ({
       ...prev,
       closingDate: getDefaultClosingDate(selectedPlan)
@@ -2749,7 +2830,10 @@ export default function App() {
         };
 
         const resetPubModal = ({ discardDraft = false } = {}) => {
-          if (discardDraft || proofSuccess || pubResult?.status !== 'pending_payment') {
+          const isUnfinishedPack =
+            (pubResult?.plan?.id === 'recruiter' || (savedPendingPayment?.packSlotsTotal || 1) > 1) &&
+            (savedPendingPayment?.packSubmittedTitles?.length || 1) < (savedPendingPayment?.packSlotsTotal || 3);
+          if (discardDraft || (pubResult?.status !== 'pending_payment') || (proofSuccess && !isUnfinishedPack)) {
             clearPendingPaymentState();
           }
           setShowPublishModal(false);
@@ -2759,6 +2843,9 @@ export default function App() {
           setTruncatedFieldNotice('');
           setShowExtraPubFields(false);
           setClosingDateEdited(false);
+          setPackComposerSlot(null);
+          setPackSlotError('');
+          setPackSlotForm(createEmptyPubForm('recruiter'));
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
@@ -2774,6 +2861,9 @@ export default function App() {
           setTruncatedFieldNotice('');
           setShowExtraPubFields(false);
           setClosingDateEdited(false);
+          setPackComposerSlot(null);
+          setPackSlotError('');
+          setPackSlotForm(createEmptyPubForm('recruiter'));
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
@@ -2854,7 +2944,27 @@ export default function App() {
             const data = await res.json().catch(() => ({}));
             if (res.ok && data?.success) {
               setProofSuccess(true);
-              clearPendingPaymentState();
+              const isUnfinishedPack =
+                (pubResult?.plan?.id === 'recruiter' || (savedPendingPayment?.packSlotsTotal || 1) > 1) &&
+                (savedPendingPayment?.packSubmittedTitles?.length || 1) < (savedPendingPayment?.packSlotsTotal || 3);
+              if (isUnfinishedPack && savedPendingPayment) {
+                savePendingPaymentState(
+                  {
+                    ...pubResult,
+                    packReferenceCode: savedPendingPayment.referenceCode,
+                    plan: pubResult?.plan || savedPendingPayment.plan
+                  },
+                  {
+                    companyName: pubForm.companyName.trim(),
+                    companyEmail: pubForm.companyEmail.trim(),
+                    title: savedPendingPayment.title || pubForm.title.trim(),
+                    packSubmittedTitles: savedPendingPayment.packSubmittedTitles,
+                    proofSubmitted: true
+                  }
+                );
+              } else {
+                clearPendingPaymentState();
+              }
             } else {
               setProofError(data?.error || 'No pudimos enviar la constancia en este intento.');
             }
@@ -2915,7 +3025,7 @@ export default function App() {
             return;
           }
           if (trimmedReq.length > PUBLISH_FIELD_LIMITS.requirements) {
-            setSubmitError(`Los requisitos del puesto no debe superar los ${PUBLISH_FIELD_LIMITS.requirements.toLocaleString('es-PE')} caracteres.`);
+            setSubmitError(`Los requisitos del puesto no deben superar los ${PUBLISH_FIELD_LIMITS.requirements.toLocaleString('es-PE')} caracteres.`);
             return;
           }
 
@@ -2961,7 +3071,9 @@ export default function App() {
               savePendingPaymentState(apiData, {
                 companyName: pubForm.companyName.trim(),
                 companyEmail: pubForm.companyEmail.trim(),
-                title: pubForm.title.trim()
+                title: pubForm.title.trim(),
+                packSubmittedTitles: [pubForm.title.trim()],
+                proofSubmitted: false
               });
               setSubmitSuccess(true);
               setIsSubmitting(false);
@@ -3031,14 +3143,255 @@ export default function App() {
           }
         };
 
+        const updatePackSlotField = (field, rawValue) => {
+          const limit = PUBLISH_FIELD_LIMITS[field];
+          const nextVal = limit ? String(rawValue || '').slice(0, limit) : rawValue;
+          setPackSlotForm((prev) => ({ ...prev, [field]: nextVal }));
+        };
+
+        const handlePackSlotSubmit = async (e) => {
+          e.preventDefault();
+          const slotNum = packComposerSlot || 2;
+          const packRef = savedPendingPayment?.referenceCode || pubResult?.packReferenceCode || pubResult?.referenceCode || '';
+          const trimmedTitle = packSlotForm.title.trim();
+          const trimmedDesc = packSlotForm.description.trim();
+          const trimmedReq = packSlotForm.requirements.trim();
+          const trimmedEmail = (pubForm.companyEmail || savedPendingPayment?.companyEmail || '').trim().toLowerCase();
+          const trimmedCompany = (pubForm.companyName || savedPendingPayment?.companyName || '').trim();
+
+          if (!trimmedTitle || !trimmedDesc || !trimmedReq) {
+            setPackSlotError(`Completa cargo, descripción y requisitos para registrar tu vacante ${slotNum} de 3.`);
+            return;
+          }
+
+          const normalizedChannel = normalizeOptionalChannel(packSlotForm.applicationUrl);
+          if (
+            normalizedChannel &&
+            !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(normalizedChannel) &&
+            !/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+/i.test(normalizedChannel) &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedChannel)
+          ) {
+            setPackSlotError('El enlace propio debe iniciar con https:// o ser un correo válido.');
+            return;
+          }
+
+          setPackSlotSending(true);
+          setPackSlotError('');
+
+          try {
+            const apiRes = await fetch('/api/publish-job', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                companyName: trimmedCompany,
+                ruc: pubForm.ruc.replace(/\D/g, ''),
+                companyEmail: trimmedEmail,
+                contactName: pubForm.contactName.trim() || trimmedCompany,
+                contactPhone: pubForm.contactPhone.trim(),
+                title: trimmedTitle,
+                location: packSlotForm.location,
+                category: packSlotForm.category,
+                modality: packSlotForm.modality,
+                salary: packSlotForm.salary.trim(),
+                applicationUrl: normalizedChannel || `mailto:${trimmedEmail}`,
+                description: trimmedDesc,
+                requirements: trimmedReq,
+                closingDate: packSlotForm.closingDate.trim() || getDefaultClosingDate('recruiter'),
+                plan: 'recruiter',
+                packReferenceCode: packRef,
+                packSlot: slotNum,
+                clientMeta: getClientMeta()
+              })
+            });
+            const data = await apiRes.json().catch(() => ({}));
+            if (apiRes.ok && data?.success) {
+              const currentTitles = savedPendingPayment?.packSubmittedTitles || [pubForm.title.trim()].filter(Boolean);
+              const nextTitles = [...currentTitles, trimmedTitle];
+              setPackComposerSlot(null);
+              setPackSlotForm(createEmptyPubForm('recruiter'));
+              showToast(`¡Vacante ${nextTitles.length} de 3 registrada en tu Pack ${packRef}!`);
+
+              const alreadyPaidProof = proofSuccess || savedPendingPayment?.proofSubmitted;
+              if (alreadyPaidProof && nextTitles.length >= 3) {
+                clearPendingPaymentState();
+              } else {
+                savePendingPaymentState(
+                  {
+                    ...(pubResult || {}),
+                    status: 'pending_payment',
+                    packReferenceCode: packRef,
+                    referenceCode: packRef,
+                    amountPen: pubResult?.amountPen || 25,
+                    plan: pubResult?.plan || { id: 'recruiter', label: 'Pack reclutador', slots: 3 }
+                  },
+                  {
+                    companyName: trimmedCompany,
+                    companyEmail: trimmedEmail,
+                    title: currentTitles[0] || trimmedTitle,
+                    packSubmittedTitles: nextTitles,
+                    proofSubmitted: alreadyPaidProof
+                  }
+                );
+              }
+            } else {
+              setPackSlotError(data?.error || 'No pudimos registrar esta vacante adicional. Intenta nuevamente.');
+            }
+          } catch {
+            setPackSlotError(`Problema de red al registrar vacante ${slotNum}/3. Escríbenos a ${ADMIN_EMAIL} indicando ${packRef}.`);
+          } finally {
+            setPackSlotSending(false);
+          }
+        };
+
+        const renderGeoSectorModalitySelects = (values, onFieldChange, idPrefix) => (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor={`${idPrefix}-location`} className="block text-[11px] font-bold text-[#334155] mb-1">
+                Ubicación (departamento)
+              </label>
+              <select
+                id={`${idPrefix}-location`}
+                aria-label="Ciudad o departamento"
+                value={values.location}
+                onChange={(e) => onFieldChange('location', e.target.value)}
+                className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+              >
+                <option value="Lima">Lima</option>
+                <option value="Remoto">Remoto - Perú</option>
+                {DEPARTMENTS_PERU.filter((d) => d !== 'Lima').map((dep) => (
+                  <option key={dep} value={dep}>{dep}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${idPrefix}-category`} className="block text-[11px] font-bold text-[#334155] mb-1">
+                Sector o especialidad
+              </label>
+              <select
+                id={`${idPrefix}-category`}
+                aria-label="Categoría o sector"
+                value={values.category}
+                onChange={(e) => onFieldChange('category', e.target.value)}
+                className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+              >
+                {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${idPrefix}-modality`} className="block text-[11px] font-bold text-[#334155] mb-1">
+                Modalidad
+              </label>
+              <select
+                id={`${idPrefix}-modality`}
+                aria-label="Modalidad"
+                value={values.modality}
+                onChange={(e) => onFieldChange('modality', e.target.value)}
+                className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+              >
+                <option value="Tiempo Completo">Tiempo Completo</option>
+                <option value="Híbrido">Híbrido</option>
+                <option value="Remoto">Remoto</option>
+                <option value="Medio Tiempo">Medio Tiempo</option>
+                <option value="Prácticas / Trainee">Prácticas / Trainee</option>
+              </select>
+            </div>
+          </div>
+        );
+
+        const renderLimitedTextareaFields = (values, onFieldChange, onPasteFn, noticeField, idPrefix) => (
+          <>
+            {[
+              {
+                id: `${idPrefix}-description`,
+                field: 'description',
+                rows: 3,
+                label: 'Descripción del puesto',
+                visibleLabel: 'Descripción y funciones del puesto *',
+                placeholder: 'Describe responsabilidades, horario y lugar o condiciones principales...',
+                hint: 'Funciones, horario y beneficios principales'
+              },
+              {
+                id: `${idPrefix}-requirements`,
+                field: 'requirements',
+                rows: 2,
+                label: 'Requisitos del puesto',
+                visibleLabel: 'Requisitos mínimos *',
+                placeholder: 'Indica estudios, experiencia mínima, brevete o herramientas requeridas...',
+                hint: 'Formación, experiencia, software o licencia'
+              }
+            ].map(({ id, field, rows, label, visibleLabel, placeholder, hint }) => {
+              const maxLen = PUBLISH_FIELD_LIMITS[field];
+              const currentVal = values[field] || '';
+              const currentLen = currentVal.length;
+              const isAtLimit = currentLen >= maxLen;
+              const isNearLimit = currentLen >= Math.floor(maxLen * 0.9);
+
+              return (
+                <div key={field} className="space-y-1">
+                  <label htmlFor={id} className="block text-[11px] font-bold text-[#334155]">
+                    {visibleLabel}
+                  </label>
+                  <textarea
+                    id={id}
+                    rows={rows}
+                    required
+                    maxLength={maxLen}
+                    aria-label={label}
+                    aria-describedby={`${id}-counter`}
+                    placeholder={placeholder}
+                    value={currentVal}
+                    onChange={(e) => onFieldChange(field, e.target.value)}
+                    onPaste={onPasteFn ? (e) => onPasteFn(field, e) : undefined}
+                    className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-y min-h-[68px]"
+                  />
+                  <div
+                    id={`${id}-counter`}
+                    className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]"
+                  >
+                    <span
+                      className={
+                        noticeField === field || isAtLimit
+                          ? 'text-[#b45309] font-medium'
+                          : 'text-[#60708c]'
+                      }
+                    >
+                      {noticeField === field
+                        ? `Texto pegado ajustado automáticamente al máximo de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                        : isAtLimit
+                          ? `Alcanzaste el límite de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                          : hint}
+                    </span>
+                    <span
+                      className={`tabular-nums font-medium ${
+                        isAtLimit ? 'text-[#b91c1c]' : isNearLimit ? 'text-[#b45309]' : 'text-[#60708c]'
+                      }`}
+                    >
+                      {currentLen.toLocaleString('es-PE')} / {maxLen.toLocaleString('es-PE')} caracteres
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        );
+
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0a162a]/60 backdrop-blur-sm overflow-y-auto">
             <div className="bg-white rounded-[20px] publish-modal-panel w-full p-5 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[92vh] overflow-y-auto">
               <button
                 type="button"
-                onClick={() => (submitSuccess && pubResult?.status === 'pending_payment' && !proofSuccess
-                  ? closePubModalPreservingDraft()
-                  : resetPubModal({ discardDraft: true }))}
+                onClick={() => {
+                  const isUnfinishedPack =
+                    (pubResult?.plan?.id === 'recruiter' || (savedPendingPayment?.packSlotsTotal || 1) > 1) &&
+                    (savedPendingPayment?.packSubmittedTitles?.length || 1) < (savedPendingPayment?.packSlotsTotal || 3);
+                  if (submitSuccess && pubResult?.status === 'pending_payment' && (!proofSuccess || isUnfinishedPack)) {
+                    closePubModalPreservingDraft();
+                  } else {
+                    resetPubModal({ discardDraft: true });
+                  }
+                }}
                 className="absolute top-4 right-4 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center z-10"
                 aria-label="Cerrar modal de publicación"
               >
@@ -3048,7 +3401,16 @@ export default function App() {
               {submitSuccess ? (() => {
                 const qrImageSrc = pubResult?.paymentInstructions?.qrImageUrl || '/yape-qr.jpg';
                 const payEmail = pubResult?.paymentInstructions?.contactEmail || ADMIN_EMAIL;
-                const refCode = pubResult?.referenceCode || 'En registro';
+                const refCode = savedPendingPayment?.referenceCode || pubResult?.packReferenceCode || pubResult?.referenceCode || 'En registro';
+                const packTotalSlots = pubResult?.plan?.slots || savedPendingPayment?.packSlotsTotal || (pubResult?.plan?.id === 'recruiter' ? 3 : 1);
+                const isPackPlan = packTotalSlots > 1 || pubResult?.plan?.id === 'recruiter';
+                const packTitles = savedPendingPayment?.packSubmittedTitles?.length
+                  ? savedPendingPayment.packSubmittedTitles
+                  : [pubForm.title || 'Vacante 1'].filter(Boolean);
+                const nextAvailableSlot = packTitles.length < packTotalSlots ? packTitles.length + 1 : null;
+                const shouldPreserveDraft =
+                  pubResult?.status === 'pending_payment' &&
+                  (!proofSuccess || (isPackPlan && packTitles.length < packTotalSlots));
                 const mailtoProofUrl = `mailto:${payEmail}?subject=${encodeURIComponent(`Constancia de pago ${refCode} - ${pubForm.companyName}`)}&body=${encodeURIComponent(`Hola Vakania,\n\nEnvío mi constancia de pago por Yape:\n- Código: ${refCode}\n- Empresa: ${pubForm.companyName}\n- Vacante: ${pubForm.title}\n- Monto: S/${pubResult?.amountPen || 0} PEN\n- N.º de operación: ${proofForm.operationNumber || ''}\n`)}`;
 
                 return (
@@ -3084,100 +3446,238 @@ export default function App() {
                       <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({selectedPlanObj.price})
                     </p>
                     {pubResult?.status === 'pending_payment' ? (
-                      <div className="p-3.5 rounded-xl bg-white border border-[#dce4ef] space-y-3 text-xs">
-                        <p className="font-bold text-[#12213f] text-sm text-center mb-0">
-                          Monto exacto a abonar: S/{pubResult.amountPen} PEN
-                        </p>
-                        <div className="flex flex-col items-center gap-2 py-1">
-                          <img
-                            src={qrImageSrc}
-                            alt={`Código QR Yape de ${pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}`}
-                            className="w-44 max-w-full rounded-xl border border-[#dce4ef] shadow-sm"
-                          />
-                          <span className="font-semibold text-[#12213f]">
-                            Titular Yape: {pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}
-                          </span>
-                          <a
-                            href={qrImageSrc}
-                            download="Vakania-Yape-QR.jpg"
-                            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#f3f6fa] border border-[#dce4ef] text-[#102a4c] font-bold hover:border-[#0b6b5c] hover:text-[#0b6b5c] transition-colors"
-                          >
-                            Descargar QR para pagar desde este celular
-                          </a>
-                        </div>
-                        {pubResult.paymentInstructions?.yapeNumber && (
-                          <p><strong>Yape:</strong> {pubResult.paymentInstructions.yapeNumber}</p>
-                        )}
-                        {pubResult.paymentInstructions?.plinNumber && (
-                          <p><strong>Plin:</strong> {pubResult.paymentInstructions.plinNumber}</p>
-                        )}
-
-                        {proofSuccess ? (
-                          <div className="p-3 rounded-xl bg-[#e8f6f2] border border-[#bbdfd6] text-center space-y-1.5">
-                            <CheckCircle2 className="w-6 h-6 text-[#0b6b5c] mx-auto" />
-                            <p className="font-bold text-[#102a4c] mb-0">
-                              ¡Constancia recibida! ({refCode})
-                            </p>
-                            <p className="text-[#354766] mb-0">
-                              Validaremos tu abono en Yape y te confirmaremos a <strong>{pubForm.companyEmail}</strong> al activar tu vacante.
-                            </p>
-                          </div>
-                        ) : (
-                          <form onSubmit={handleProofSubmit} className="pt-2 border-t border-[#e8edf4] space-y-2.5">
-                            <p className="font-bold text-[#12213f] mb-0">
-                              ¿Ya pagaste por Yape? Envía tu constancia aquí mismo sin salir de la web:
-                            </p>
-                            {proofError && (
-                              <div role="alert" className="p-2 rounded-lg bg-red-50 border border-red-200 text-[#c83d3d] font-semibold">
-                                {proofError}
-                              </div>
-                            )}
-                            <input
-                              type="text"
-                              aria-label="Número de operación de Yape"
-                              placeholder="N.º de operación o nombre del titular Yape (opcional)"
-                              value={proofForm.operationNumber}
-                              onChange={(e) => setProofForm({ ...proofForm, operationNumber: e.target.value })}
-                              className="w-full px-3 py-2 text-xs rounded-lg border border-[#dce4ef] bg-[#f9fbfe]"
+                      <div className="space-y-3">
+                        <div className="p-3.5 rounded-xl bg-white border border-[#dce4ef] space-y-3 text-xs">
+                          <p className="font-bold text-[#12213f] text-sm text-center mb-0">
+                            Monto exacto a abonar: S/{pubResult.amountPen} PEN
+                          </p>
+                          <div className="flex flex-col items-center gap-2 py-1">
+                            <img
+                              src={qrImageSrc}
+                              alt={`Código QR Yape de ${pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}`}
+                              className="w-44 max-w-full rounded-xl border border-[#dce4ef] shadow-sm"
                             />
-                            <div className="relative border border-dashed border-[#b6c5da] rounded-lg p-3 text-center bg-[#f9fbfe] hover:border-[#0b6b5c]">
-                              <input
-                                type="file"
-                                accept="image/*,.pdf"
-                                aria-label="Adjuntar captura de constancia Yape"
-                                onChange={(e) => {
-                                  if (e.target.files?.[0]) {
-                                    setProofForm({ ...proofForm, file: e.target.files[0] });
-                                    setProofError('');
-                                  }
-                                }}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                              />
-                              <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#354766] pointer-events-none">
-                                <Upload className="w-4 h-4 text-[#0b6b5c] shrink-0" />
-                                <span className="truncate">
-                                  {proofForm.file ? proofForm.file.name : 'Adjuntar captura de Yape (.jpg, .png o .pdf, máx. 3 MB)'}
-                                </span>
-                              </div>
-                            </div>
-                            <button
-                              type="submit"
-                              disabled={proofSending}
-                              className="vk-button vk-button-primary w-full min-h-[44px]"
+                            <span className="font-semibold text-[#12213f]">
+                              Titular Yape: {pubResult.paymentInstructions?.holderName || 'Michel E. Rodriguez V.'}
+                            </span>
+                            <a
+                              href={qrImageSrc}
+                              download="Vakania-Yape-QR.jpg"
+                              className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#f3f6fa] border border-[#dce4ef] text-[#102a4c] font-bold hover:border-[#0b6b5c] hover:text-[#0b6b5c] transition-colors"
                             >
-                              {proofSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                              <span>{proofSending ? 'Enviando constancia...' : `Enviar constancia (${refCode})`}</span>
-                            </button>
-                            <div className="text-center pt-0.5">
-                              <a
-                                href={mailtoProofUrl}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1557d1] hover:underline"
-                              >
-                                <Mail className="w-3 h-3" />
-                                <span>O enviar desde tu app de correo ({payEmail})</span>
-                              </a>
+                              Descargar QR para pagar desde este celular
+                            </a>
+                          </div>
+                          {pubResult.paymentInstructions?.yapeNumber && (
+                            <p><strong>Yape:</strong> {pubResult.paymentInstructions.yapeNumber}</p>
+                          )}
+                          {pubResult.paymentInstructions?.plinNumber && (
+                            <p><strong>Plin:</strong> {pubResult.paymentInstructions.plinNumber}</p>
+                          )}
+
+                          {proofSuccess ? (
+                            <div className="p-3 rounded-xl bg-[#e8f6f2] border border-[#bbdfd6] text-center space-y-1.5">
+                              <CheckCircle2 className="w-6 h-6 text-[#0b6b5c] mx-auto" />
+                              <p className="font-bold text-[#102a4c] mb-0">
+                                ¡Constancia recibida! ({refCode})
+                              </p>
+                              <p className="text-[#354766] mb-0">
+                                Validaremos tu abono en Yape y te confirmaremos a <strong>{pubForm.companyEmail}</strong> al activar tu publicación.
+                              </p>
                             </div>
-                          </form>
+                          ) : (
+                            <form onSubmit={handleProofSubmit} className="pt-2 border-t border-[#e8edf4] space-y-2.5">
+                              <p className="font-bold text-[#12213f] mb-0">
+                                ¿Ya pagaste por Yape? Envía tu constancia aquí mismo sin salir de la web:
+                              </p>
+                              {proofError && (
+                                <div role="alert" className="p-2 rounded-lg bg-red-50 border border-red-200 text-[#c83d3d] font-semibold">
+                                  {proofError}
+                                </div>
+                              )}
+                              <input
+                                type="text"
+                                aria-label="Número de operación de Yape"
+                                placeholder="N.º de operación o nombre del titular Yape (opcional)"
+                                value={proofForm.operationNumber}
+                                onChange={(e) => setProofForm({ ...proofForm, operationNumber: e.target.value })}
+                                className="w-full px-3 py-2 text-xs rounded-lg border border-[#dce4ef] bg-[#f9fbfe]"
+                              />
+                              <div className="relative border border-dashed border-[#b6c5da] rounded-lg p-3 text-center bg-[#f9fbfe] hover:border-[#0b6b5c]">
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  aria-label="Adjuntar captura de constancia Yape"
+                                  onChange={(e) => {
+                                    if (e.target.files?.[0]) {
+                                      setProofForm({ ...proofForm, file: e.target.files[0] });
+                                      setProofError('');
+                                    }
+                                  }}
+                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                />
+                                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#354766] pointer-events-none">
+                                  <Upload className="w-4 h-4 text-[#0b6b5c] shrink-0" />
+                                  <span className="truncate">
+                                    {proofForm.file ? proofForm.file.name : 'Adjuntar captura de Yape (.jpg, .png o .pdf, máx. 3 MB)'}
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={proofSending}
+                                className="vk-button vk-button-primary w-full min-h-[44px]"
+                              >
+                                {proofSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                                <span>{proofSending ? 'Enviando constancia...' : `Enviar constancia (${refCode})`}</span>
+                              </button>
+                              <div className="text-center pt-0.5">
+                                <a
+                                  href={mailtoProofUrl}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1557d1] hover:underline"
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  <span>O enviar desde tu app de correo ({payEmail})</span>
+                                </a>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+
+                        {isPackPlan && (
+                          <div className="p-3.5 rounded-xl bg-[#f0f9f6] border border-[#b8dfd5] space-y-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <strong className="text-[#102a4c]">
+                                Cupos de tu Pack Reclutador ({packTitles.length} de {packTotalSlots} usadas)
+                              </strong>
+                              <span className="text-[11px] font-bold text-[#0b6b5c]">
+                                Pago único de S/25 por 3 vacantes × 15 días
+                              </span>
+                            </div>
+                            <ul className="space-y-1.5 m-0 p-0 list-none">
+                              {Array.from({ length: packTotalSlots }).map((_, idx) => {
+                                const slotTitle = packTitles[idx];
+                                return (
+                                  <li
+                                    key={idx}
+                                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                                      slotTitle
+                                        ? 'bg-white border-[#b8dfd5] text-[#102a4c]'
+                                        : 'bg-white/60 border-dashed border-[#b6c5da] text-[#60708c]'
+                                    }`}
+                                  >
+                                    <span className="truncate font-semibold">
+                                      {idx + 1}. {slotTitle || `Vacante ${idx + 1} disponible`}
+                                    </span>
+                                    <span className={`shrink-0 font-bold text-[11px] ${slotTitle ? 'text-[#0b6b5c]' : 'text-[#60708c]'}`}>
+                                      {slotTitle ? 'Registrada ✓' : 'Pendiente'}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+
+                            {nextAvailableSlot ? (
+                              packComposerSlot ? (
+                                <form onSubmit={handlePackSlotSubmit} className="mt-2 p-3 rounded-xl bg-white border border-[#dce4ef] space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <strong className="text-[#12213f]">
+                                      Registrar vacante {packComposerSlot} de {packTotalSlots} · Pack {refCode}
+                                    </strong>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPackComposerSlot(null);
+                                        setPackSlotError('');
+                                      }}
+                                      className="text-[11px] font-bold text-[#60708c] hover:text-[#12213f] underline"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                  <p className="text-[11px] text-[#60708c] m-0">
+                                    Usa automáticamente tu empresa ({pubForm.companyName}) y correo ({pubForm.companyEmail}), sin pago adicional.
+                                  </p>
+                                  {packSlotError && (
+                                    <div role="alert" className="p-2 rounded-lg bg-red-50 border border-red-200 text-[#c83d3d] font-semibold">
+                                      {packSlotError}
+                                    </div>
+                                  )}
+                                  <div>
+                                    <label htmlFor="pack-slot-title" className="block text-[11px] font-bold text-[#334155] mb-1">
+                                      Cargo o puesto ({packComposerSlot}/{packTotalSlots}) *
+                                    </label>
+                                    <input
+                                      id="pack-slot-title"
+                                      type="text"
+                                      required
+                                      maxLength={PUBLISH_FIELD_LIMITS.title}
+                                      placeholder="Ej. Analista Contable / Supervisor de Obra"
+                                      value={packSlotForm.title}
+                                      onChange={(e) => updatePackSlotField('title', e.target.value)}
+                                      className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                                    />
+                                  </div>
+                                  {renderGeoSectorModalitySelects(packSlotForm, updatePackSlotField, 'pack-slot')}
+                                  {renderLimitedTextareaFields(packSlotForm, updatePackSlotField, null, '', 'pack-slot')}
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                      <label htmlFor="pack-slot-salary" className="block text-[11px] font-bold text-[#334155] mb-1">
+                                        Sueldo (opcional)
+                                      </label>
+                                      <input
+                                        id="pack-slot-salary"
+                                        type="text"
+                                        maxLength={PUBLISH_FIELD_LIMITS.salary}
+                                        placeholder="Vacío = A convenir"
+                                        value={packSlotForm.salary}
+                                        onChange={(e) => updatePackSlotField('salary', e.target.value)}
+                                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label htmlFor="pack-slot-url" className="block text-[11px] font-bold text-[#334155] mb-1">
+                                        Web propia para postular (opcional)
+                                      </label>
+                                      <input
+                                        id="pack-slot-url"
+                                        type="text"
+                                        maxLength={PUBLISH_FIELD_LIMITS.applicationUrl}
+                                        placeholder="Vacío = tu correo principal"
+                                        value={packSlotForm.applicationUrl}
+                                        onChange={(e) => updatePackSlotField('applicationUrl', e.target.value)}
+                                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                                      />
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="submit"
+                                    disabled={packSlotSending}
+                                    className="vk-button vk-button-primary w-full min-h-[44px]"
+                                  >
+                                    {packSlotSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                                    <span>{packSlotSending ? 'Registrando...' : `Enviar vacante ${packComposerSlot} de ${packTotalSlots}`}</span>
+                                  </button>
+                                </form>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPackSlotForm(createEmptyPubForm('recruiter'));
+                                    setPackSlotError('');
+                                    setPackComposerSlot(nextAvailableSlot);
+                                  }}
+                                  className="vk-button vk-button-secondary w-full min-h-[42px] !border-[#0b6b5c] !text-[#0b6b5c] !bg-white hover:!bg-[#e8f6f2]"
+                                >
+                                  + Cargar vacante {nextAvailableSlot} de {packTotalSlots} con este pack (sin pago extra)
+                                </button>
+                              )
+                            ) : (
+                              <p className="font-bold text-[#0b6b5c] text-center m-0 pt-1">
+                                ¡Completaste las 3 vacantes de tu Pack Reclutador! Todas pasan a activación tras validar el abono de S/25.
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
                     ) : (
@@ -3189,14 +3689,14 @@ export default function App() {
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => (pubResult?.status === 'pending_payment' && !proofSuccess
+                      onClick={() => (shouldPreserveDraft
                         ? closePubModalPreservingDraft()
                         : resetPubModal({ discardDraft: true }))}
                       className="vk-button vk-button-secondary"
                     >
                       Cerrar y volver a la bolsa
                     </button>
-                    {pubResult?.status === 'pending_payment' && !proofSuccess && (
+                    {shouldPreserveDraft && (
                       <button
                         type="button"
                         onClick={handleStartAnotherPublication}
@@ -3232,8 +3732,15 @@ export default function App() {
                         >
                           <span>{plan.name}</span>
                           <strong>{plan.price}</strong>
-                          <p className="!mb-1 font-semibold text-[#12213f]">{plan.duration}</p>
-                          <p>{plan.summary}</p>
+                          <p className="!flex-none !mb-1 font-semibold text-[#12213f]">{plan.duration}</p>
+                          <ul className="flex-1 w-full space-y-1 my-2 p-0 list-none text-left text-[11px] leading-snug text-[#4f5f79]">
+                            {plan.highlights.map((item) => (
+                              <li key={item} className="flex items-start gap-1.5">
+                                <Check className="w-3 h-3 text-[#0b6b5c] shrink-0 mt-0.5" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
                           <button
                             type="button"
                             onClick={(e) => {
@@ -3250,9 +3757,36 @@ export default function App() {
                     })}
                   </div>
 
-                  <p className="text-xs text-[#53627e] bg-[#f6f8fb] border border-[#e3e9f2] rounded-xl px-3.5 py-2.5 leading-relaxed">
-                    La prioridad se aplica dentro de la categoría y ubicación seleccionadas. Las convocatorias oficiales y vacantes provenientes de fuentes externas conservan su fuente visible.
-                  </p>
+                  {/* Resumen dinámico de beneficios del plan seleccionado */}
+                  <div
+                    aria-live="polite"
+                    className="rounded-2xl bg-[#f0f9f6] border border-[#b8dfd5] p-3.5 sm:p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0b6b5c] text-white">
+                          Plan seleccionado
+                        </span>
+                        <strong className="text-sm font-extrabold text-[#12213f]">
+                          {selectedPlanObj.name} · {selectedPlanObj.price} ({selectedPlanObj.duration})
+                        </strong>
+                      </div>
+                    </div>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 m-0 p-0 list-none text-xs text-[#233554]">
+                      {selectedPlanObj.benefits.map((benefit) => (
+                        <li key={benefit} className="flex items-start gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#0b6b5c] shrink-0 mt-0.5" />
+                          <span>{benefit}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11.5px] font-medium text-[#102a4c] bg-white/80 border border-[#d6ece6] rounded-lg px-3 py-2 m-0">
+                      {selectedPlanObj.howItWorks}
+                    </p>
+                    <p className="text-[11px] text-[#53627e] m-0">
+                      La prioridad se aplica dentro de la categoría y ubicación seleccionadas. Las convocatorias oficiales y vacantes provenientes de fuentes externas conservan su fuente visible.
+                    </p>
+                  </div>
 
                   {submitError && (
                     <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-[#c83d3d] text-xs font-semibold">
@@ -3314,133 +3848,9 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label htmlFor="pub-location" className="block text-[11px] font-bold text-[#334155] mb-1">
-                        Ubicación (departamento)
-                      </label>
-                      <select
-                        id="pub-location"
-                        aria-label="Ciudad o departamento"
-                        value={pubForm.location}
-                        onChange={(e) => updatePubField('location', e.target.value)}
-                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                      >
-                        <option value="Lima">Lima</option>
-                        <option value="Remoto">Remoto - Perú</option>
-                        {DEPARTMENTS_PERU.filter((d) => d !== 'Lima').map((dep) => (
-                          <option key={dep} value={dep}>{dep}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="pub-category" className="block text-[11px] font-bold text-[#334155] mb-1">
-                        Sector o especialidad
-                      </label>
-                      <select
-                        id="pub-category"
-                        aria-label="Categoría o sector"
-                        value={pubForm.category}
-                        onChange={(e) => updatePubField('category', e.target.value)}
-                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                      >
-                        {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
-                          <option key={s.id} value={s.id}>{s.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="pub-modality" className="block text-[11px] font-bold text-[#334155] mb-1">
-                        Modalidad
-                      </label>
-                      <select
-                        id="pub-modality"
-                        aria-label="Modalidad"
-                        value={pubForm.modality}
-                        onChange={(e) => updatePubField('modality', e.target.value)}
-                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                      >
-                        <option value="Tiempo Completo">Tiempo Completo</option>
-                        <option value="Híbrido">Híbrido</option>
-                        <option value="Remoto">Remoto</option>
-                        <option value="Medio Tiempo">Medio Tiempo</option>
-                        <option value="Prácticas / Trainee">Prácticas / Trainee</option>
-                      </select>
-                    </div>
-                  </div>
+                  {renderGeoSectorModalitySelects(pubForm, updatePubField, 'pub')}
 
-                  {[
-                    {
-                      id: 'pub-description',
-                      field: 'description',
-                      rows: 3,
-                      label: 'Descripción del puesto',
-                      visibleLabel: 'Descripción y funciones del puesto *',
-                      placeholder: 'Describe responsabilidades, horario y lugar o condiciones principales...',
-                      hint: 'Funciones, horario y beneficios principales'
-                    },
-                    {
-                      id: 'pub-requirements',
-                      field: 'requirements',
-                      rows: 2,
-                      label: 'Requisitos del puesto',
-                      visibleLabel: 'Requisitos mínimos *',
-                      placeholder: 'Indica estudios, experiencia mínima, brevete o herramientas requeridas...',
-                      hint: 'Formación, experiencia, software o licencia'
-                    }
-                  ].map(({ id, field, rows, label, visibleLabel, placeholder, hint }) => {
-                    const maxLen = PUBLISH_FIELD_LIMITS[field];
-                    const currentVal = pubForm[field] || '';
-                    const currentLen = currentVal.length;
-                    const isAtLimit = currentLen >= maxLen;
-                    const isNearLimit = currentLen >= Math.floor(maxLen * 0.9);
-
-                    return (
-                      <div key={field} className="space-y-1">
-                        <label htmlFor={id} className="block text-[11px] font-bold text-[#334155]">
-                          {visibleLabel}
-                        </label>
-                        <textarea
-                          id={id}
-                          rows={rows}
-                          required
-                          maxLength={maxLen}
-                          aria-label={label}
-                          aria-describedby={`${id}-counter`}
-                          placeholder={placeholder}
-                          value={currentVal}
-                          onChange={(e) => updatePubField(field, e.target.value)}
-                          onPaste={(e) => handleTextareaPaste(field, e)}
-                          className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] resize-y min-h-[68px]"
-                        />
-                        <div
-                          id={`${id}-counter`}
-                          className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]"
-                        >
-                          <span
-                            className={
-                              truncatedFieldNotice === field || isAtLimit
-                                ? 'text-[#b45309] font-medium'
-                                : 'text-[#60708c]'
-                            }
-                          >
-                            {truncatedFieldNotice === field
-                              ? `Texto pegado ajustado automáticamente al máximo de ${maxLen.toLocaleString('es-PE')} caracteres.`
-                              : isAtLimit
-                                ? `Alcanzaste el límite de ${maxLen.toLocaleString('es-PE')} caracteres.`
-                                : hint}
-                          </span>
-                          <span
-                            className={`tabular-nums font-medium ${
-                              isAtLimit ? 'text-[#b91c1c]' : isNearLimit ? 'text-[#b45309]' : 'text-[#60708c]'
-                            }`}
-                          >
-                            {currentLen.toLocaleString('es-PE')} / {maxLen.toLocaleString('es-PE')} caracteres
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {renderLimitedTextareaFields(pubForm, updatePubField, handleTextareaPaste, truncatedFieldNotice, 'pub')}
 
                   <div className="rounded-xl border border-[#e3e9f2] bg-[#f8fafc] overflow-hidden">
                     <button
@@ -3562,7 +3972,9 @@ export default function App() {
                     <small className="text-xs text-[#60708c]">
                       {planType === 'free'
                         ? 'Plan gratis (1 vez por RUC/dominio corporativo): entra en revisión editorial.'
-                        : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
+                        : planType === 'recruiter'
+                          ? 'Pack reclutador (S/25 · 3 vacantes): envía aquí tu 1.ª vacante para generar tu código y luego carga las otras 2 sin pagar extra.'
+                          : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
                     </small>
                     <button
                       type="submit"
