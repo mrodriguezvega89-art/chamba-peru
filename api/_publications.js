@@ -113,8 +113,15 @@ export function isCorporateEmailDomain(domain) {
   return Boolean(domain && !FREE_WEBMAIL_DOMAINS.has(domain));
 }
 
-export function isValidApplicationChannel(rawUrlOrEmail) {
+export function normalizeApplicationChannel(rawUrlOrEmail) {
   const s = String(rawUrlOrEmail || '').trim();
+  if (!s) return '';
+  if (/^www\.[^\s/$.?#].[^\s]*$/i.test(s)) return `https://${s}`;
+  return s;
+}
+
+export function isValidApplicationChannel(rawUrlOrEmail) {
+  const s = normalizeApplicationChannel(rawUrlOrEmail);
   if (!s) return false;
   if (/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(s)) return true;
   if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+/i.test(s)) return true;

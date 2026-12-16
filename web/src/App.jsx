@@ -13,7 +13,8 @@ import {
   Loader2,
   Upload,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  ChevronDown
 } from 'lucide-react';
 
 // Normalización sin tildes para búsquedas y mapeo de URLs SEO
@@ -216,6 +217,50 @@ const PUBLISH_FIELD_LIMITS = {
   description: 2500,
   requirements: 1500
 };
+
+const PLAN_DURATION_DAYS = {
+  free: 7,
+  basic: 15,
+  priority: 30,
+  featured: 30,
+  recruiter: 15
+};
+
+function getDefaultClosingDate(planId = 'free') {
+  const days = PLAN_DURATION_DAYS[planId] || 15;
+  const target = new Date(Date.now() + days * 86400000);
+  const year = target.getFullYear();
+  const month = String(target.getMonth() + 1).padStart(2, '0');
+  const day = String(target.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeOptionalChannel(rawUrlOrEmail) {
+  const s = String(rawUrlOrEmail || '').trim();
+  if (!s) return '';
+  if (/^www\.[^\s/$.?#].[^\s]*$/i.test(s)) return `https://${s}`;
+  return s;
+}
+
+function createEmptyPubForm(planId = 'free') {
+  return {
+    companyName: '',
+    ruc: '',
+    companyEmail: '',
+    contactName: '',
+    contactPhone: '',
+    title: '',
+    location: 'Lima',
+    category: 'Empresas Privadas Perú',
+    modality: 'Tiempo Completo',
+    salary: '',
+    tools: '',
+    applicationUrl: '',
+    description: '',
+    requirements: '',
+    closingDate: getDefaultClosingDate(planId)
+  };
+}
 
 function getSalaryBadge(salary) {
   const text = String(salary || '').trim();
@@ -625,23 +670,14 @@ export default function App() {
   const [proofError, setProofError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [truncatedFieldNotice, setTruncatedFieldNotice] = useState('');
-  const [pubForm, setPubForm] = useState({
+  const [showExtraPubFields, setShowExtraPubFields] = useState(false);
+  const [closingDateEdited, setClosingDateEdited] = useState(false);
+  const [pubForm, setPubForm] = useState(() => ({
+    ...createEmptyPubForm(initialUrlState.pendingPayment?.planId || 'free'),
     companyName: initialUrlState.pendingPayment?.companyName || '',
-    ruc: '',
     companyEmail: initialUrlState.pendingPayment?.companyEmail || '',
-    contactName: '',
-    contactPhone: '',
-    title: initialUrlState.pendingPayment?.title || '',
-    location: 'Lima',
-    category: 'Empresas Privadas Perú',
-    modality: 'Tiempo Completo',
-    salary: '',
-    tools: '',
-    applicationUrl: '',
-    description: '',
-    requirements: '',
-    closingDate: ''
-  });
+    title: initialUrlState.pendingPayment?.title || ''
+  }));
 
   const [visibleCount, setVisibleCount] = useState(30);
   const [savedJobs, setSavedJobs] = useState(() => {
@@ -787,6 +823,13 @@ export default function App() {
     setPubResult(null);
     setSubmitSuccess(false);
     setSubmitError('');
+    setTruncatedFieldNotice('');
+    setShowExtraPubFields(false);
+    setClosingDateEdited(false);
+    setPubForm((prev) => ({
+      ...prev,
+      closingDate: getDefaultClosingDate(selectedPlan)
+    }));
     setProofForm({ operationNumber: '', notes: '', file: null });
     setProofSuccess(false);
     setProofError('');
@@ -2714,27 +2757,13 @@ export default function App() {
           setPubResult(null);
           setSubmitError('');
           setTruncatedFieldNotice('');
+          setShowExtraPubFields(false);
+          setClosingDateEdited(false);
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
           setCopiedRef(false);
-          setPubForm({
-            companyName: '',
-            ruc: '',
-            companyEmail: '',
-            contactName: '',
-            contactPhone: '',
-            title: '',
-            location: 'Lima',
-            category: 'Empresas Privadas Perú',
-            modality: 'Tiempo Completo',
-            salary: '',
-            tools: '',
-            applicationUrl: '',
-            description: '',
-            requirements: '',
-            closingDate: ''
-          });
+          setPubForm(createEmptyPubForm('free'));
         };
 
         const handleStartAnotherPublication = () => {
@@ -2743,28 +2772,21 @@ export default function App() {
           setPubResult(null);
           setSubmitError('');
           setTruncatedFieldNotice('');
+          setShowExtraPubFields(false);
+          setClosingDateEdited(false);
           setProofForm({ operationNumber: '', notes: '', file: null });
           setProofSuccess(false);
           setProofError('');
           setCopiedRef(false);
           setPlanType('free');
-          setPubForm({
-            companyName: '',
-            ruc: '',
-            companyEmail: '',
-            contactName: '',
-            contactPhone: '',
-            title: '',
-            location: 'Lima',
-            category: 'Empresas Privadas Perú',
-            modality: 'Tiempo Completo',
-            salary: '',
-            tools: '',
-            applicationUrl: '',
-            description: '',
-            requirements: '',
-            closingDate: ''
-          });
+          setPubForm(createEmptyPubForm('free'));
+        };
+
+        const selectPlanType = (nextPlan) => {
+          setPlanType(nextPlan);
+          if (!closingDateEdited) {
+            setPubForm((prev) => ({ ...prev, closingDate: getDefaultClosingDate(nextPlan) }));
+          }
         };
 
         const copyReferenceCode = async (codeText) => {
@@ -2845,50 +2867,81 @@ export default function App() {
 
         const handleDirectSubmit = async (e) => {
           e.preventDefault();
+          const trimmedTitle = pubForm.title.trim();
+          const trimmedCompany = pubForm.companyName.trim();
+          const trimmedEmail = pubForm.companyEmail.trim().toLowerCase();
+          const trimmedDesc = pubForm.description.trim();
+          const trimmedReq = pubForm.requirements.trim();
+
           if (
-            !pubForm.companyName.trim() ||
-            !pubForm.companyEmail.trim() ||
-            !pubForm.contactName.trim() ||
-            !pubForm.title.trim() ||
+            !trimmedTitle ||
+            !trimmedCompany ||
+            !trimmedEmail ||
             !pubForm.location.trim() ||
             !pubForm.modality.trim() ||
-            !pubForm.closingDate.trim() ||
-            !pubForm.applicationUrl.trim() ||
-            !pubForm.description.trim() ||
-            !pubForm.requirements.trim()
+            !trimmedDesc ||
+            !trimmedReq
           ) {
-            setSubmitError('Completa todos los campos obligatorios (*) incluyendo fecha de cierre, correo corporativo y canal oficial de postulación.');
+            setSubmitError('Completa los 5 campos obligatorios (*): cargo, empresa, correo de contacto, descripción y requisitos.');
             return;
           }
 
-          if (pubForm.description.trim().length > PUBLISH_FIELD_LIMITS.description) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+            setSubmitError('Ingresa un correo válido para enviarte tu código de seguimiento y recibir postulaciones.');
+            return;
+          }
+
+          const rawRucDigits = pubForm.ruc.replace(/\D/g, '');
+          if (pubForm.ruc.trim() && !/^(10|15|16|17|20)\d{9}$/.test(rawRucDigits)) {
+            setShowExtraPubFields(true);
+            setSubmitError('El RUC debe tener 11 dígitos válidos en Perú (ej. 20XXXXXXXXX o 10XXXXXXXXX), o déjalo vacío.');
+            return;
+          }
+
+          const normalizedAppChannel = normalizeOptionalChannel(pubForm.applicationUrl);
+          if (
+            normalizedAppChannel &&
+            !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(normalizedAppChannel) &&
+            !/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+/i.test(normalizedAppChannel) &&
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedAppChannel)
+          ) {
+            setShowExtraPubFields(true);
+            setSubmitError('El canal de postulación debe ser un enlace https:// o un correo válido (o déjalo vacío para usar tu correo principal).');
+            return;
+          }
+
+          if (trimmedDesc.length > PUBLISH_FIELD_LIMITS.description) {
             setSubmitError(`La descripción del puesto no debe superar los ${PUBLISH_FIELD_LIMITS.description.toLocaleString('es-PE')} caracteres.`);
             return;
           }
-          if (pubForm.requirements.trim().length > PUBLISH_FIELD_LIMITS.requirements) {
-            setSubmitError(`Los requisitos del puesto no deben superar los ${PUBLISH_FIELD_LIMITS.requirements.toLocaleString('es-PE')} caracteres.`);
+          if (trimmedReq.length > PUBLISH_FIELD_LIMITS.requirements) {
+            setSubmitError(`Los requisitos del puesto no debe superar los ${PUBLISH_FIELD_LIMITS.requirements.toLocaleString('es-PE')} caracteres.`);
             return;
           }
+
+          const effectiveClosingDate = pubForm.closingDate.trim() || getDefaultClosingDate(planType);
+          const effectiveContactName = pubForm.contactName.trim() || trimmedCompany;
+          const effectiveAppChannel = normalizedAppChannel || `mailto:${trimmedEmail}`;
 
           setIsSubmitting(true);
           setSubmitError('');
 
           const apiBody = {
-            companyName: pubForm.companyName.trim(),
-            ruc: pubForm.ruc.trim(),
-            companyEmail: pubForm.companyEmail.trim(),
-            contactName: pubForm.contactName.trim(),
+            companyName: trimmedCompany,
+            ruc: rawRucDigits,
+            companyEmail: trimmedEmail,
+            contactName: effectiveContactName,
             contactPhone: pubForm.contactPhone.trim(),
-            title: pubForm.title.trim(),
+            title: trimmedTitle,
             location: pubForm.location,
             category: pubForm.category,
             modality: pubForm.modality,
             salary: pubForm.salary.trim(),
             tools: pubForm.tools.trim(),
-            applicationUrl: pubForm.applicationUrl.trim(),
-            description: pubForm.description.trim(),
-            requirements: pubForm.requirements.trim(),
-            closingDate: pubForm.closingDate.trim(),
+            applicationUrl: effectiveAppChannel,
+            description: trimmedDesc,
+            requirements: trimmedReq,
+            closingDate: effectiveClosingDate,
             plan: planType,
             clientMeta: getClientMeta()
           };
@@ -3175,7 +3228,7 @@ export default function App() {
                         <article
                           key={plan.id}
                           className={`plan-card ${active ? 'active' : ''}`}
-                          onClick={() => setPlanType(plan.id)}
+                          onClick={() => selectPlanType(plan.id)}
                         >
                           <span>{plan.name}</span>
                           <strong>{plan.price}</strong>
@@ -3185,7 +3238,7 @@ export default function App() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setPlanType(plan.id);
+                              selectPlanType(plan.id);
                             }}
                             aria-pressed={active}
                             className={`vk-button vk-button-small w-full ${active ? 'vk-button-primary' : 'vk-button-secondary'}`}
@@ -3207,136 +3260,112 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <input
-                      type="text"
-                      required
-                      maxLength={PUBLISH_FIELD_LIMITS.companyName}
-                      aria-label="Razón social o empresa"
-                      placeholder="Razón social o empresa *"
-                      value={pubForm.companyName}
-                      onChange={(e) => updatePubField('companyName', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <input
-                      type="text"
-                      maxLength={11}
-                      aria-label="RUC de empresa"
-                      placeholder="RUC (11 dígitos, recomendado)"
-                      value={pubForm.ruc}
-                      onChange={(e) => updatePubField('ruc', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <input
-                      type="email"
-                      required
-                      maxLength={PUBLISH_FIELD_LIMITS.companyEmail}
-                      aria-label="Correo corporativo de empresa"
-                      placeholder="Correo corporativo o contacto *"
-                      value={pubForm.companyEmail}
-                      onChange={(e) => updatePubField('companyEmail', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <input
-                      type="text"
-                      required
-                      maxLength={PUBLISH_FIELD_LIMITS.contactName}
-                      aria-label="Nombre de persona de contacto"
-                      placeholder="Nombre de contacto / RRHH *"
-                      value={pubForm.contactName}
-                      onChange={(e) => updatePubField('contactName', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <input
-                      type="tel"
-                      maxLength={PUBLISH_FIELD_LIMITS.contactPhone}
-                      aria-label="Teléfono o WhatsApp de contacto"
-                      placeholder="Teléfono / WhatsApp (opcional)"
-                      value={pubForm.contactPhone}
-                      onChange={(e) => updatePubField('contactPhone', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <input
-                      type="text"
-                      required
-                      maxLength={PUBLISH_FIELD_LIMITS.title}
-                      aria-label="Cargo o título de la vacante"
-                      placeholder="Cargo / Título del puesto *"
-                      value={pubForm.title}
-                      onChange={(e) => updatePubField('title', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <select
-                      aria-label="Ciudad o departamento"
-                      value={pubForm.location}
-                      onChange={(e) => updatePubField('location', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                    >
-                      <option value="Lima">Lima</option>
-                      <option value="Remoto">Remoto - Perú</option>
-                      {DEPARTMENTS_PERU.filter((d) => d !== 'Lima').map((dep) => (
-                        <option key={dep} value={dep}>{dep}</option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Categoría o sector"
-                      value={pubForm.category}
-                      onChange={(e) => updatePubField('category', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                    >
-                      {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
-                        <option key={s.id} value={s.id}>{s.label}</option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Modalidad"
-                      value={pubForm.modality}
-                      onChange={(e) => updatePubField('modality', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
-                    >
-                      <option value="Tiempo Completo">Tiempo Completo</option>
-                      <option value="Híbrido">Híbrido</option>
-                      <option value="Remoto">Remoto</option>
-                      <option value="Medio Tiempo">Medio Tiempo</option>
-                      <option value="Prácticas / Trainee">Prácticas / Trainee</option>
-                    </select>
-                    <input
-                      type="text"
-                      maxLength={PUBLISH_FIELD_LIMITS.salary}
-                      aria-label="Sueldo referencial"
-                      placeholder="Sueldo (ej. S/ 2,500 o A convenir)"
-                      value={pubForm.salary}
-                      onChange={(e) => updatePubField('salary', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      required
-                      maxLength={PUBLISH_FIELD_LIMITS.applicationUrl}
-                      aria-label="URL oficial de postulación o correo corporativo"
-                      placeholder="URL oficial de postulación o correo corporativo *"
-                      value={pubForm.applicationUrl}
-                      onChange={(e) => updatePubField('applicationUrl', e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
-                    />
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="pub-closing-date" className="text-xs font-semibold text-[#53627e] whitespace-nowrap">
-                        Cierre *:
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="pub-title" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Cargo o puesto *
                       </label>
                       <input
-                        id="pub-closing-date"
-                        type="date"
+                        id="pub-title"
+                        type="text"
                         required
-                        value={pubForm.closingDate}
-                        onChange={(e) => updatePubField('closingDate', e.target.value)}
-                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                        maxLength={PUBLISH_FIELD_LIMITS.title}
+                        aria-label="Cargo o título de la vacante"
+                        placeholder="Ej. Asistente de Ventas / Chofer"
+                        value={pubForm.title}
+                        onChange={(e) => updatePubField('title', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
                       />
+                    </div>
+                    <div>
+                      <label htmlFor="pub-company" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Empresa o razón social *
+                      </label>
+                      <input
+                        id="pub-company"
+                        type="text"
+                        required
+                        maxLength={PUBLISH_FIELD_LIMITS.companyName}
+                        aria-label="Razón social o empresa"
+                        placeholder="Ej. Constructora Andes SAC"
+                        value={pubForm.companyName}
+                        onChange={(e) => updatePubField('companyName', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pub-email" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Correo de contacto *
+                      </label>
+                      <input
+                        id="pub-email"
+                        type="email"
+                        required
+                        maxLength={PUBLISH_FIELD_LIMITS.companyEmail}
+                        aria-label="Correo corporativo de empresa"
+                        placeholder="Ej. seleccion@empresa.pe"
+                        value={pubForm.companyEmail}
+                        onChange={(e) => updatePubField('companyEmail', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef]"
+                      />
+                      <span className="block mt-1 text-[10.5px] text-[#60708c]">
+                        Recibirás aquí tu código y CVs si no pones web propia.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="pub-location" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Ubicación (departamento)
+                      </label>
+                      <select
+                        id="pub-location"
+                        aria-label="Ciudad o departamento"
+                        value={pubForm.location}
+                        onChange={(e) => updatePubField('location', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                      >
+                        <option value="Lima">Lima</option>
+                        <option value="Remoto">Remoto - Perú</option>
+                        {DEPARTMENTS_PERU.filter((d) => d !== 'Lima').map((dep) => (
+                          <option key={dep} value={dep}>{dep}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="pub-category" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Sector o especialidad
+                      </label>
+                      <select
+                        id="pub-category"
+                        aria-label="Categoría o sector"
+                        value={pubForm.category}
+                        onChange={(e) => updatePubField('category', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                      >
+                        {SECTOR_LIST.filter((s) => s.id !== 'ALL').map((s) => (
+                          <option key={s.id} value={s.id}>{s.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="pub-modality" className="block text-[11px] font-bold text-[#334155] mb-1">
+                        Modalidad
+                      </label>
+                      <select
+                        id="pub-modality"
+                        aria-label="Modalidad"
+                        value={pubForm.modality}
+                        onChange={(e) => updatePubField('modality', e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                      >
+                        <option value="Tiempo Completo">Tiempo Completo</option>
+                        <option value="Híbrido">Híbrido</option>
+                        <option value="Remoto">Remoto</option>
+                        <option value="Medio Tiempo">Medio Tiempo</option>
+                        <option value="Prácticas / Trainee">Prácticas / Trainee</option>
+                      </select>
                     </div>
                   </div>
 
@@ -3346,7 +3375,8 @@ export default function App() {
                       field: 'description',
                       rows: 3,
                       label: 'Descripción del puesto',
-                      placeholder: 'Descripción y funciones principales del puesto *',
+                      visibleLabel: 'Descripción y funciones del puesto *',
+                      placeholder: 'Describe responsabilidades, horario y lugar o condiciones principales...',
                       hint: 'Funciones, horario y beneficios principales'
                     },
                     {
@@ -3354,10 +3384,11 @@ export default function App() {
                       field: 'requirements',
                       rows: 2,
                       label: 'Requisitos del puesto',
-                      placeholder: 'Requisitos del puesto *',
+                      visibleLabel: 'Requisitos mínimos *',
+                      placeholder: 'Indica estudios, experiencia mínima, brevete o herramientas requeridas...',
                       hint: 'Formación, experiencia, software o licencia'
                     }
-                  ].map(({ id, field, rows, label, placeholder, hint }) => {
+                  ].map(({ id, field, rows, label, visibleLabel, placeholder, hint }) => {
                     const maxLen = PUBLISH_FIELD_LIMITS[field];
                     const currentVal = pubForm[field] || '';
                     const currentLen = currentVal.length;
@@ -3366,6 +3397,9 @@ export default function App() {
 
                     return (
                       <div key={field} className="space-y-1">
+                        <label htmlFor={id} className="block text-[11px] font-bold text-[#334155]">
+                          {visibleLabel}
+                        </label>
                         <textarea
                           id={id}
                           rows={rows}
@@ -3407,6 +3441,122 @@ export default function App() {
                       </div>
                     );
                   })}
+
+                  <div className="rounded-xl border border-[#e3e9f2] bg-[#f8fafc] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowExtraPubFields((prev) => !prev)}
+                      aria-expanded={showExtraPubFields}
+                      className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs font-semibold text-[#12213f] hover:bg-[#f1f5f9] transition-colors"
+                    >
+                      <span>
+                        {showExtraPubFields
+                          ? 'Ocultar datos opcionales'
+                          : '+ Opciones adicionales (sueldo, RUC, WhatsApp, enlace propio o fecha de cierre)'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#60708c] shrink-0">
+                        <span>Cierre auto: {PLAN_DURATION_DAYS[planType] || 15} días</span>
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform ${showExtraPubFields ? 'rotate-180' : ''}`}
+                        />
+                      </span>
+                    </button>
+
+                    {showExtraPubFields && (
+                      <div className="p-3.5 border-t border-[#e3e9f2] bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div>
+                          <label htmlFor="pub-salary" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            Sueldo referencial (opcional)
+                          </label>
+                          <input
+                            id="pub-salary"
+                            type="text"
+                            maxLength={PUBLISH_FIELD_LIMITS.salary}
+                            aria-label="Sueldo referencial"
+                            placeholder="Ej. S/ 2,000 (vacío = A convenir)"
+                            value={pubForm.salary}
+                            onChange={(e) => updatePubField('salary', e.target.value)}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pub-ruc" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            RUC de empresa (11 dígitos)
+                          </label>
+                          <input
+                            id="pub-ruc"
+                            type="text"
+                            maxLength={11}
+                            aria-label="RUC de empresa"
+                            placeholder="Recomendado para plan gratis"
+                            value={pubForm.ruc}
+                            onChange={(e) => updatePubField('ruc', e.target.value)}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pub-app-url" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            Web o correo distinto para postular
+                          </label>
+                          <input
+                            id="pub-app-url"
+                            type="text"
+                            maxLength={PUBLISH_FIELD_LIMITS.applicationUrl}
+                            aria-label="URL oficial de postulación o correo corporativo"
+                            placeholder="Vacío = postulan a tu correo principal"
+                            value={pubForm.applicationUrl}
+                            onChange={(e) => updatePubField('applicationUrl', e.target.value)}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pub-contact-name" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            Nombre de contacto / RRHH
+                          </label>
+                          <input
+                            id="pub-contact-name"
+                            type="text"
+                            maxLength={PUBLISH_FIELD_LIMITS.contactName}
+                            aria-label="Nombre de persona de contacto"
+                            placeholder="Ej. María Gómez (opcional)"
+                            value={pubForm.contactName}
+                            onChange={(e) => updatePubField('contactName', e.target.value)}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pub-phone" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            Teléfono o WhatsApp (opcional)
+                          </label>
+                          <input
+                            id="pub-phone"
+                            type="tel"
+                            maxLength={PUBLISH_FIELD_LIMITS.contactPhone}
+                            aria-label="Teléfono o WhatsApp de contacto"
+                            placeholder="Ej. 999 888 777"
+                            value={pubForm.contactPhone}
+                            onChange={(e) => updatePubField('contactPhone', e.target.value)}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pub-closing-date" className="block text-[11px] font-bold text-[#334155] mb-1">
+                            Fecha de cierre (pre-llenada)
+                          </label>
+                          <input
+                            id="pub-closing-date"
+                            type="date"
+                            value={pubForm.closingDate}
+                            onChange={(e) => {
+                              setClosingDateEdited(true);
+                              updatePubField('closingDate', e.target.value);
+                            }}
+                            className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef] bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                     <small className="text-xs text-[#60708c]">

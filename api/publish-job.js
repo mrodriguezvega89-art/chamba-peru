@@ -8,6 +8,7 @@ import {
   normalizeRuc,
   extractEmailDomain,
   isCorporateEmailDomain,
+  normalizeApplicationChannel,
   isValidApplicationChannel,
   computeLifecycleDates,
   getPaymentInstructions,
@@ -62,7 +63,7 @@ export default async function handler(req, res) {
     // Correo corporativo / contacto y URL oficial de postulación
     const replyEmail = extractEmail(rawEmail || rawAppUrl);
     const cleanEmail = String(rawEmail || replyEmail || '').trim().toLowerCase();
-    const rawChannel = String(rawAppUrl || '').trim() || (cleanEmail ? `mailto:${cleanEmail}` : '');
+    const rawChannel = normalizeApplicationChannel(rawAppUrl) || (cleanEmail ? `mailto:${cleanEmail}` : '');
 
     // Paso 3 del flujo: revisar que tenga información mínima válida
     if (
@@ -130,10 +131,11 @@ export default async function handler(req, res) {
       ? `${cleanClosingDate}T23:59:59-05:00`
       : null;
 
+    const channelEmail = extractEmail(rawChannel);
     const cleanApplicationUrl = /^https?:\/\//i.test(rawChannel)
       ? rawChannel
-      : cleanEmail
-        ? `mailto:${cleanEmail}?subject=${encodeURIComponent(`Postulación para ${cleanTitle} — Vakania`)}`
+      : (channelEmail || cleanEmail)
+        ? `mailto:${channelEmail || cleanEmail}?subject=${encodeURIComponent(`Postulación para ${cleanTitle} — Vakania`)}`
         : rawChannel;
 
     // Flujo de estados:
