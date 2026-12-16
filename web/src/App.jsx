@@ -524,7 +524,7 @@ export default function App() {
   });
 
   // Formulario de Contacto y Publicación
-  const ADMIN_EMAIL = 'todoventasperu@outlook.com.pe';
+  const ADMIN_EMAIL = 'contacto@vakania.com';
   const [copiedMail, setCopiedMail] = useState(false);
   const [contactSubmitting, setContactSubmitting] = useState(false);
   const [contactSuccess, setContactSuccess] = useState(false);

@@ -134,7 +134,7 @@ export function getPaymentInstructions(planConfig, referenceCode) {
   const yapeNumber = process.env.PAYMENT_YAPE_NUMBER || process.env.VITE_PAYMENT_YAPE_NUMBER || '';
   const plinNumber = process.env.PAYMENT_PLIN_NUMBER || process.env.VITE_PAYMENT_PLIN_NUMBER || '';
   const holderName = process.env.PAYMENT_HOLDER_NAME || process.env.VITE_PAYMENT_HOLDER_NAME || 'Michel E. Rodriguez V.';
-  const contactEmail = process.env.PAYMENT_CONFIRM_EMAIL || process.env.ADMIN_EMAIL || 'todoventasperu@outlook.com.pe';
+  const contactEmail = process.env.PAYMENT_CONFIRM_EMAIL || process.env.ADMIN_EMAIL || 'contacto@vakania.com';
   const whatsappNumber = process.env.PAYMENT_WHATSAPP_NUMBER || '';
   const qrImageUrl = process.env.PAYMENT_QR_URL || '/yape-qr.jpg';
 

@@ -42,7 +42,7 @@ export default async function handler(req, res) {
     }
 
     const companyDestination = extractEmail(targetEmail) || 'copinsa.ingenieros@gmail.com';
-    const adminCopy = 'todoventasperu@outlook.com.pe';
+    const adminCopy = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const resolvedIp = getRequestIp(req) || clientIp || 'Conexión verificada en servidor';
 
     const cleanPhone = (phone || '').replace(/\D/g, '');
