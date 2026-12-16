@@ -277,6 +277,8 @@ function getJobOriginMeta(job, nowMs = Date.now()) {
   };
 }
 
+const PENDING_PAYMENT_STORAGE_KEY = 'vakania_pending_payment_v1';
+
 const parseInitialUrlState = () => {
   const defaults = {
     q: '',
@@ -284,7 +286,8 @@ const parseInitialUrlState = () => {
     location: 'ALL',
     includePublic: false,
     quickFilter: 'all',
-    id: null
+    id: null,
+    pendingPayment: null
   };
   try {
     if (typeof window === 'undefined') return defaults;
@@ -296,6 +299,17 @@ const parseInitialUrlState = () => {
     const urlQ = params.get('q')?.trim() || '';
     const urlSector = params.get('sector')?.trim() || '';
     const urlDep = params.get('departamento')?.trim() || '';
+    const urlPago = params.get('pago')?.trim() || '';
+    const pendingPayment = urlPago
+      ? {
+          referenceCode: urlPago,
+          amountPen: Number(params.get('monto') || 0),
+          planId: params.get('plan')?.trim() || 'basic',
+          companyName: params.get('empresa')?.trim() || '',
+          title: params.get('cargo')?.trim() || '',
+          companyEmail: params.get('correo')?.trim() || ''
+        }
+      : null;
 
     let sector = 'ALL';
     let location = urlDep || 'ALL';
@@ -333,7 +347,7 @@ const parseInitialUrlState = () => {
       quickFilter = 'remote';
     }
 
-    return { q, sector, location, includePublic, quickFilter, id: urlId };
+    return { q, sector, location, includePublic, quickFilter, id: urlId, pendingPayment };
   } catch {
     return defaults;
   }
@@ -494,7 +508,43 @@ export default function App() {
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
 
-  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [savedPendingPayment, setSavedPendingPayment] = useState(() => {
+    if (initialUrlState.pendingPayment) {
+      const p = initialUrlState.pendingPayment;
+      const planMeta = PUBLISH_PLANS.find((item) => item.id === p.planId) || PUBLISH_PLANS[1];
+      return {
+        referenceCode: p.referenceCode,
+        status: 'pending_payment',
+        amountPen: p.amountPen || parseInt(planMeta.price.replace(/\D/g, ''), 10) || 5,
+        plan: { id: planMeta.id, label: planMeta.name },
+        companyName: p.companyName,
+        companyEmail: p.companyEmail,
+        title: p.title,
+        paymentInstructions: {
+          gatewayConfigured: false,
+          holderName: 'Michel E. Rodriguez V.',
+          qrImageUrl: '/yape-qr.jpg',
+          contactEmail: 'contacto@vakania.com',
+          instructionsText: `Escanea el QR de Yape (titular Michel E. Rodriguez V.) e indica el código ${p.referenceCode} al enviar la constancia.`
+        }
+      };
+    }
+    try {
+      const raw = localStorage.getItem(PENDING_PAYMENT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.referenceCode) return null;
+      if (parsed.savedAt && Date.now() - parsed.savedAt > 48 * 3600 * 1000) {
+        localStorage.removeItem(PENDING_PAYMENT_STORAGE_KEY);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  });
+
+  const [showPublishModal, setShowPublishModal] = useState(Boolean(initialUrlState.pendingPayment));
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const [showContactModal, setShowContactModal] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -537,10 +587,25 @@ export default function App() {
     message: ''
   });
 
-  const [planType, setPlanType] = useState('free');
+  const [planType, setPlanType] = useState(() => initialUrlState.pendingPayment?.planId || 'free');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitSuccess, setSubmitSuccess] = useState(false);
-  const [pubResult, setPubResult] = useState(null);
+  const [submitSuccess, setSubmitSuccess] = useState(Boolean(initialUrlState.pendingPayment));
+  const [pubResult, setPubResult] = useState(() => (initialUrlState.pendingPayment ? {
+    referenceCode: initialUrlState.pendingPayment.referenceCode,
+    status: 'pending_payment',
+    amountPen: initialUrlState.pendingPayment.amountPen || 5,
+    plan: (() => {
+      const m = PUBLISH_PLANS.find((item) => item.id === initialUrlState.pendingPayment.planId) || PUBLISH_PLANS[1];
+      return { id: m.id, label: m.name };
+    })(),
+    paymentInstructions: {
+      gatewayConfigured: false,
+      holderName: 'Michel E. Rodriguez V.',
+      qrImageUrl: '/yape-qr.jpg',
+      contactEmail: ADMIN_EMAIL,
+      instructionsText: `Escanea el QR de Yape (titular Michel E. Rodriguez V.) e indica el código ${initialUrlState.pendingPayment.referenceCode} al enviar la constancia.`
+    }
+  } : null));
   const [copiedRef, setCopiedRef] = useState(false);
   const [proofForm, setProofForm] = useState({ operationNumber: '', notes: '', file: null });
   const [proofSending, setProofSending] = useState(false);
@@ -548,12 +613,12 @@ export default function App() {
   const [proofError, setProofError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [pubForm, setPubForm] = useState({
-    companyName: '',
+    companyName: initialUrlState.pendingPayment?.companyName || '',
     ruc: '',
-    companyEmail: '',
+    companyEmail: initialUrlState.pendingPayment?.companyEmail || '',
     contactName: '',
     contactPhone: '',
-    title: '',
+    title: initialUrlState.pendingPayment?.title || '',
     location: 'Lima',
     category: 'Empresas Privadas Perú',
     modality: 'Tiempo Completo',
@@ -617,7 +682,68 @@ export default function App() {
     setShowContactModal(true);
   };
 
+  const savePendingPaymentState = (resultData, formDataSnapshot) => {
+    if (!resultData || resultData.status !== 'pending_payment') return;
+    const record = {
+      referenceCode: resultData.referenceCode,
+      status: 'pending_payment',
+      amountPen: resultData.amountPen,
+      plan: resultData.plan,
+      paymentInstructions: resultData.paymentInstructions,
+      companyName: formDataSnapshot.companyName,
+      companyEmail: formDataSnapshot.companyEmail,
+      title: formDataSnapshot.title,
+      savedAt: Date.now()
+    };
+    setSavedPendingPayment(record);
+    try {
+      localStorage.setItem(PENDING_PAYMENT_STORAGE_KEY, JSON.stringify(record));
+    } catch { /* noop */ }
+  };
+
+  const stripPagoParamsFromUrl = () => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (!p.has('pago')) return;
+      ['pago', 'monto', 'plan', 'empresa', 'cargo', 'correo'].forEach((k) => p.delete(k));
+      const nextQs = p.toString();
+      const nextUrl = nextQs ? `${window.location.pathname}?${nextQs}` : window.location.pathname;
+      window.history.replaceState({}, '', nextUrl);
+    } catch { /* noop */ }
+  };
+
+  const clearPendingPaymentState = () => {
+    setSavedPendingPayment(null);
+    try {
+      localStorage.removeItem(PENDING_PAYMENT_STORAGE_KEY);
+    } catch { /* noop */ }
+    stripPagoParamsFromUrl();
+  };
+
+  const restorePendingPaymentIntoModal = (pendingRecord) => {
+    if (!pendingRecord) return false;
+    setPubForm((prev) => ({
+      ...prev,
+      companyName: pendingRecord.companyName || prev.companyName,
+      companyEmail: pendingRecord.companyEmail || prev.companyEmail,
+      title: pendingRecord.title || prev.title
+    }));
+    if (pendingRecord.plan?.id) setPlanType(pendingRecord.plan.id);
+    setPubResult(pendingRecord);
+    setSubmitSuccess(true);
+    setSubmitError('');
+    setProofError('');
+    setProofSuccess(false);
+    return true;
+  };
+
   const openPublishWithPlan = (selectedPlan = 'free') => {
+    if (savedPendingPayment) {
+      restorePendingPaymentIntoModal(savedPendingPayment);
+      setShowPublishModal(true);
+      showToast(`Retomaste tu solicitud pendiente (${savedPendingPayment.referenceCode}).`);
+      return;
+    }
     setPlanType(selectedPlan);
     setPubResult(null);
     setSubmitSuccess(false);
@@ -861,7 +987,7 @@ export default function App() {
           highlightedJobId === base.id;
         if (matchesInitial) {
           const currentSearch = window.location.search || '';
-          const initialCanonical = currentSearch && !searchTerm
+          const initialCanonical = currentSearch && !searchTerm && !base.pendingPayment
             ? `https://vakania.com/${currentSearch}`
             : 'https://vakania.com/';
           updateCanonical(initialCanonical);
@@ -2535,7 +2661,15 @@ export default function App() {
       {showPublishModal && (() => {
         const selectedPlanObj = PUBLISH_PLANS.find((p) => p.id === planType) || PUBLISH_PLANS[0];
 
-        const resetPubModal = () => {
+        const closePubModalPreservingDraft = () => {
+          stripPagoParamsFromUrl();
+          setShowPublishModal(false);
+        };
+
+        const resetPubModal = ({ discardDraft = false } = {}) => {
+          if (discardDraft || proofSuccess || pubResult?.status !== 'pending_payment') {
+            clearPendingPaymentState();
+          }
           setShowPublishModal(false);
           setSubmitSuccess(false);
           setPubResult(null);
@@ -2544,6 +2678,35 @@ export default function App() {
           setProofSuccess(false);
           setProofError('');
           setCopiedRef(false);
+          setPubForm({
+            companyName: '',
+            ruc: '',
+            companyEmail: '',
+            contactName: '',
+            contactPhone: '',
+            title: '',
+            location: 'Lima',
+            category: 'Empresas Privadas Perú',
+            modality: 'Tiempo Completo',
+            salary: '',
+            tools: '',
+            applicationUrl: '',
+            description: '',
+            requirements: '',
+            closingDate: ''
+          });
+        };
+
+        const handleStartAnotherPublication = () => {
+          clearPendingPaymentState();
+          setSubmitSuccess(false);
+          setPubResult(null);
+          setSubmitError('');
+          setProofForm({ operationNumber: '', notes: '', file: null });
+          setProofSuccess(false);
+          setProofError('');
+          setCopiedRef(false);
+          setPlanType('free');
           setPubForm({
             companyName: '',
             ruc: '',
@@ -2628,6 +2791,7 @@ export default function App() {
             const data = await res.json().catch(() => ({}));
             if (res.ok && data?.success) {
               setProofSuccess(true);
+              clearPendingPaymentState();
             } else {
               setProofError(data?.error || 'No pudimos enviar la constancia en este intento.');
             }
@@ -2691,6 +2855,11 @@ export default function App() {
 
             if (apiRes.ok && apiData?.success) {
               setPubResult(apiData);
+              savePendingPaymentState(apiData, {
+                companyName: pubForm.companyName.trim(),
+                companyEmail: pubForm.companyEmail.trim(),
+                title: pubForm.title.trim()
+              });
               setSubmitSuccess(true);
               setIsSubmitting(false);
               return;
@@ -2729,7 +2898,7 @@ export default function App() {
             });
             if (res.ok) {
               const isFree = planType === 'free';
-              setPubResult({
+              const fallbackResult = {
                 referenceCode: `VK-${Date.now().toString(36).toUpperCase().slice(-6)}`,
                 status: isFree ? 'pending_review' : 'pending_payment',
                 amountPen: isFree ? 0 : parseInt(selectedPlanObj.price.replace(/\D/g, ''), 10) || 0,
@@ -2741,6 +2910,12 @@ export default function App() {
                   contactEmail: ADMIN_EMAIL,
                   instructionsText: `Escanea el QR de Yape (titular Michel E. Rodriguez V.) e indica el código de referencia al enviar la constancia al correo ${ADMIN_EMAIL}.`
                 }
+              };
+              setPubResult(fallbackResult);
+              savePendingPaymentState(fallbackResult, {
+                companyName: pubForm.companyName.trim(),
+                companyEmail: pubForm.companyEmail.trim(),
+                title: pubForm.title.trim()
               });
               setSubmitSuccess(true);
             } else {
@@ -2758,7 +2933,9 @@ export default function App() {
             <div className="bg-white rounded-[20px] publish-modal-panel w-full p-5 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[92vh] overflow-y-auto">
               <button
                 type="button"
-                onClick={resetPubModal}
+                onClick={() => (submitSuccess && pubResult?.status === 'pending_payment' && !proofSuccess
+                  ? closePubModalPreservingDraft()
+                  : resetPubModal({ discardDraft: true }))}
                 className="absolute top-4 right-4 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center z-10"
                 aria-label="Cerrar modal de publicación"
               >
@@ -2906,13 +3083,26 @@ export default function App() {
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={resetPubModal}
-                    className="vk-button vk-button-secondary"
-                  >
-                    Cerrar y volver a la bolsa
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => (pubResult?.status === 'pending_payment' && !proofSuccess
+                        ? closePubModalPreservingDraft()
+                        : resetPubModal({ discardDraft: true }))}
+                      className="vk-button vk-button-secondary"
+                    >
+                      Cerrar y volver a la bolsa
+                    </button>
+                    {pubResult?.status === 'pending_payment' && !proofSuccess && (
+                      <button
+                        type="button"
+                        onClick={handleStartAnotherPublication}
+                        className="text-xs font-bold text-[#60708c] hover:text-[#102a4c] underline py-2 px-3"
+                      >
+                        Descartar y publicar otra vacante
+                      </button>
+                    )}
+                  </div>
                 </div>
                 );
               })() : (

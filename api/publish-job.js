@@ -189,6 +189,10 @@ export default async function handler(req, res) {
       ? getPaymentInstructions(planConfig, referenceCode)
       : null;
 
+    const resumeUrl = planConfig.pricePen > 0
+      ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${planConfig.pricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(cleanCompany)}&cargo=${encodeURIComponent(cleanTitle)}&correo=${encodeURIComponent(cleanEmail || '')}`
+      : null;
+
     const riskTitleTag = audit.riskLevel === 'ALTO' ? '⚠️ [POSIBLE VPN]' : audit.riskLevel === 'MEDIO' ? '⚡ [REVISAR IP]' : '';
     const rucCorpStatus = [
       cleanRuc ? `RUC válido: ${cleanRuc}` : 'Sin RUC informado',
@@ -264,6 +268,52 @@ export default async function handler(req, res) {
       });
     }
 
+    // Enviar acuse con enlace directo de retorno al solicitante cuando elige un plan pago
+    if (planConfig.pricePen > 0 && cleanEmail && resumeUrl) {
+      const applicantHtml = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
+          <div style="background: #102a4c; color: #ffffff; padding: 20px 24px;">
+            <h2 style="margin: 0; font-size: 18px;">Solicitud recibida — Código ${escapeHtml(referenceCode)}</h2>
+            <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">
+              Plan ${escapeHtml(planConfig.label)} · Monto exacto: S/${planConfig.pricePen} PEN
+            </p>
+          </div>
+          <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
+            <p>Hola <strong>${escapeHtml(cleanContactName)}</strong>,</p>
+            <p>Registramos la publicación de <strong>${escapeHtml(cleanTitle)}</strong> para <strong>${escapeHtml(cleanCompany)}</strong> en Vakania.</p>
+            <p>Si cerraste la ventana antes de pagar o subir tu comprobante de Yape, puedes volver en un clic a esa pantalla con este botón:</p>
+            <div style="text-align: center; margin: 20px 0;">
+              <a href="${escapeHtml(resumeUrl)}" style="display: inline-block; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px;">
+                Ver QR Yape y subir constancia (${escapeHtml(referenceCode)}) →
+              </a>
+            </div>
+            <p style="font-size: 12px; color: #60708c;">
+              Titular Yape: <strong>${escapeHtml(paymentInstructions?.holderName || 'Michel E. Rodriguez V.')}</strong> · Consultas: <a href="mailto:${escapeHtml(adminEmail)}">${escapeHtml(adminEmail)}</a>
+            </p>
+          </div>
+        </div>
+      `;
+      const applicantText = [
+        `Hola ${cleanContactName},`,
+        `Registramos tu vacante "${cleanTitle}" (${cleanCompany}) en Vakania.`,
+        `Codigo: ${referenceCode} | Plan: ${planConfig.label} | Monto: S/${planConfig.pricePen} PEN`,
+        `Para volver al QR de Yape y enviar tu constancia en cualquier momento entra aqui:`,
+        resumeUrl,
+        ``,
+        `Consultas: ${adminEmail}`
+      ].join('\n');
+
+      await sendViaBrevo({
+        toEmail: cleanEmail,
+        toName: cleanContactName,
+        replyToEmail: adminEmail,
+        replyToName: 'Vakania',
+        subject: `Tu código de pago Vakania (${referenceCode}) — ${cleanTitle}`,
+        htmlContent: applicantHtml,
+        textContent: applicantText
+      }).catch(() => null);
+    }
+
     return res.status(200).json({
       success: true,
       publication: directRecord,
@@ -272,6 +322,7 @@ export default async function handler(req, res) {
       amountPen: planConfig.pricePen,
       plan: planConfig,
       paymentInstructions,
+      resumeUrl,
       persistence: persistenceResult,
       messageId: brevoRes.data?.messageId
     });
