@@ -2035,24 +2035,26 @@ export default function App() {
           <div className="vk-container">
             <span className="quick-label">Explora por tipo</span>
             <div className="filter-pills-wrap">
-              <div className="filter-pills" role="list">
-                {[
-                  { id: 'all', label: 'Todas las vacantes' },
-                  { id: 'private', label: 'Sector privado' },
-                  { id: 'public', label: 'Sector público' },
-                  { id: 'remote', label: 'Remoto' },
-                  { id: 'salary', label: 'Con sueldo publicado' }
-                ].map((pill) => (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    aria-pressed={quickFilter === pill.id}
-                    className={`filter-pill ${quickFilter === pill.id ? 'active' : ''}`}
-                    onClick={() => applyQuickFilter(pill.id)}
-                  >
-                    {pill.label}
-                  </button>
-                ))}
+              <div className="filter-pills-scroller">
+                <div className="filter-pills" role="list">
+                  {[
+                    { id: 'all', label: 'Todas las vacantes' },
+                    { id: 'private', label: 'Sector privado' },
+                    { id: 'public', label: 'Sector público' },
+                    { id: 'remote', label: 'Remoto' },
+                    { id: 'salary', label: 'Con sueldo publicado' }
+                  ].map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      aria-pressed={quickFilter === pill.id}
+                      className={`filter-pill ${quickFilter === pill.id ? 'active' : ''}`}
+                      onClick={() => applyQuickFilter(pill.id)}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <span className="filter-scroll-hint" aria-hidden="true">→</span>
             </div>
@@ -2440,7 +2442,7 @@ export default function App() {
               <strong>Desde S/5</strong>
               <p>o empieza gratis con 7 días en el listado normal</p>
               <button
-                className="vk-button vk-button-light"
+                className="vk-button vk-button-primary"
                 type="button"
                 onClick={() => openPublishWithPlan('free')}
               >
@@ -2669,11 +2671,11 @@ export default function App() {
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0a162a]/60 backdrop-blur-sm overflow-y-auto">
-            <div className="bg-white rounded-[20px] max-w-5xl w-full p-5 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="bg-white rounded-[20px] publish-modal-panel w-full p-5 sm:p-8 shadow-2xl border border-[#dce4ef] relative my-8 space-y-5 max-h-[92vh] overflow-y-auto">
               <button
                 type="button"
                 onClick={resetPubModal}
-                className="absolute top-4 right-4 w-10 h-10 rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center"
+                className="absolute top-4 right-4 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center z-10"
                 aria-label="Cerrar modal de publicación"
               >
                 <X className="w-4 h-4" />
@@ -2736,7 +2738,7 @@ export default function App() {
                 </div>
               ) : (
                 <form onSubmit={handleDirectSubmit} className="space-y-4">
-                  <div>
+                  <div className="pr-14">
                     <span className="eyebrow">PARA EMPRESAS Y RECLUTADORES</span>
                     <h2 className="text-2xl sm:text-3xl font-extrabold text-[#12213f] tracking-tight mt-1 mb-1">
                       Publicar vacante
