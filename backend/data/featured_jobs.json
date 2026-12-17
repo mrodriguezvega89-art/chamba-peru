@@ -1,5 +1,58 @@
 [
   {
+    "id": "ae77b56d5e0a9c51",
+    "referenceCode": "VK-AE77B56D",
+    "sourceType": "direct",
+    "sourceName": "Publicada directamente en Vakania",
+    "companyName": "Copinsa Ingenieros SAC",
+    "ruc": null,
+    "companyEmail": "copinsa.ingenieros@gmail.com",
+    "employer_email": "copinsa.ingenieros@gmail.com",
+    "contactName": "Copinsa Ingenieros SAC",
+    "contactPhone": null,
+    "title": "Cadista CAD",
+    "location": "Lima",
+    "category": "Empresas Privadas Perú",
+    "modality": "Tiempo Completo",
+    "salary": null,
+    "applicationUrl": "mailto:copinsa.ingenieros@gmail.com?subject=Postulaci%C3%B3n%20para%20Cadista%20CAD%20%E2%80%94%20Vakania",
+    "description": "Nos encontramos en la búsqueda de un(a) Cadista para incorporarse a nuestro equipo técnico con base en San Juan de Miraflores (SJM), Lima, participando en el desarrollo y elaboración de planos técnicos para proyectos de ingeniería y construcción.\n\nFunciones principales:\n• Elaborar, actualizar y corregir planos 2D y modelos/representaciones técnicas de acuerdo con las indicaciones de los ingenieros y especialistas del área.\n• Preparar láminas de presentación, membretes, escalas, acotados, detalles constructivos y archivos listos para impresión o plotteo.\n• Aplicar estándares de capas, bloques, estilos de texto y formatos establecidos por el área técnica.\n• Organizar, versionar y mantener ordenada la documentación gráfica y archivos CAD de cada proyecto.\n• Coordinar con las áreas de diseño, metrados, supervisión o ejecución para levantar observaciones y asegurar la compatibilidad de los planos.",
+    "requirements": "Estudios técnicos concluidos o en curso (o egresado) en Diseño Asistido por Computadora, Dibujo Técnico, Ingeniería Civil, Arquitectura o carreras afines.\nDominio sólido de AutoCAD (2D a nivel intermedio/avanzado); se valorará el conocimiento de Civil 3D o Revit según el tipo de proyecto.\nCapacidad para interpretar planos de arquitectura, estructuras, vialidad, topografía o instalaciones y aplicar criterios básicos de representación técnica.\nOrden, atención al detalle, cumplimiento de plazos y trabajo en equipo.\nResidencia en San Juan de Miraflores o distritos cercanos de Lima Sur, con disponibilidad para laborar en SJM.",
+    "closingDate": "2027-01-01T23:59:59-05:00",
+    "plan": "basic",
+    "packReferenceCode": null,
+    "packSlot": 1,
+    "status": "active",
+    "publishedAt": "2026-12-17T14:28:13.373Z",
+    "expiresAt": "2027-01-01T14:28:13.373Z",
+    "priorityUntil": null,
+    "isFeatured": false,
+    "isVerified": true,
+    "clicksToApply": 0,
+    "createdAt": "2026-12-17T14:28:13.373Z",
+    "updatedAt": "2026-12-17T14:32:00.000Z",
+    "company": "Copinsa Ingenieros SAC",
+    "sector": "Empresas Privadas Perú",
+    "contract_type": "Tiempo Completo",
+    "apply_url": "mailto:copinsa.ingenieros@gmail.com?subject=Postulaci%C3%B3n%20para%20Cadista%20CAD%20%E2%80%94%20Vakania",
+    "is_direct_apply": true,
+    "source": "Publicada directamente en Vakania",
+    "published_at": "2026-12-17",
+    "expires_at": "2027-01-01",
+    "is_active": true,
+    "is_featured": false,
+    "tools": [
+      "AutoCAD",
+      "Civil 3D",
+      "Revit"
+    ],
+    "tags": [
+      "Verificada",
+      "Empresas Privadas Perú",
+      "Postulación Directa con CV"
+    ]
+  },
+  {
     "id": "46ebce01ec04958f",
     "title": "Cadista",
     "company": "COPINSA INGENIEROS SAC",
@@ -10,14 +63,19 @@
     "description": "Realizar planos de diferentes especialidades para viviendas, trámites municipales y declaratorias de fábrica.\n\nRequisitos:\n• Experiencia mínima de 01 año.\n• Técnico o Bachiller de Ingeniería Civil o Arquitectura.\n• Dominio indispensable de AutoCAD, Civil 3D y Revit.\n• Evaluación técnica de conocimientos.\n• Se valorará y priorizará candidatos con manejo de ETABS.",
     "requirements": "• Experiencia mínima de 01 año en elaboración de planos.\n• Técnico o Bachiller de Ingeniería Civil o Arquitectura.\n• Dominio de AutoCAD, Civil 3D y Revit.\n• Se dará preferencia a postulantes con conocimiento en ETABS.",
     "responsibilities": "• Elaboración y compatibilización de planos de arquitectura, estructuras e instalaciones para viviendas.\n• Elaboración de expedientes para licencias y trámites municipales.\n• Levantamiento de planos para declaratorias de fábrica.",
-    "tools": ["AutoCAD", "Civil 3D", "Revit", "ETABS"],
+    "tools": [
+      "AutoCAD",
+      "Civil 3D",
+      "Revit",
+      "ETABS"
+    ],
     "employer_email": "copinsa.ingenieros@gmail.com",
     "is_direct_apply": true,
     "apply_url": "mailto:copinsa.ingenieros@gmail.com?subject=Postulaci%C3%B3n%20para%20Cadista",
     "source": "Vacante Destacada Oficial",
     "published_at": "2026-11-17",
     "expires_at": "2026-12-02",
-    "is_active": true,
+    "is_active": false,
     "is_featured": true,
     "tags": [
       "Destacada",
@@ -25,6 +83,7 @@
       "1ra Gratis (15 días)",
       "Ingeniería y Construcción",
       "Postulación Directa con CV"
-    ]
+    ],
+    "status": "expired"
   }
 ]

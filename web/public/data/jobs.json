@@ -1,9 +1,9 @@
 {
   "metadata": {
-    "last_updated": "2026-12-17T06:15:14.598314+00:00",
+    "last_updated": "2026-12-17T14:35:46.845630+00:00",
     "total_jobs": 1859,
-    "total_active": 1794,
-    "total_live": 1794,
+    "total_active": 1795,
+    "total_live": 1795,
     "sources": [
       "Bolsa de Trabajo CAL (Colegio de Abogados de Lima)",
       "Bolsa de Trabajo CIP Lima",
@@ -22,7 +22,7 @@
       "Remotive (API Oficial)"
     ],
     "sync_stats": {
-      "direct_active": 0,
+      "direct_active": 1,
       "computrabajo": 583,
       "mtpe": 0,
       "convocatorias_peru": 837,
@@ -35,6 +35,59 @@
     }
   },
   "jobs": [
+    {
+      "id": "ae77b56d5e0a9c51",
+      "referenceCode": "VK-AE77B56D",
+      "sourceType": "direct",
+      "sourceName": "Publicada directamente en Vakania",
+      "companyName": "Copinsa Ingenieros SAC",
+      "ruc": null,
+      "companyEmail": "copinsa.ingenieros@gmail.com",
+      "employer_email": "copinsa.ingenieros@gmail.com",
+      "contactName": "Copinsa Ingenieros SAC",
+      "contactPhone": null,
+      "title": "Cadista CAD",
+      "location": "Lima",
+      "category": "Empresas Privadas Perú",
+      "modality": "Tiempo Completo",
+      "salary": null,
+      "applicationUrl": "mailto:copinsa.ingenieros@gmail.com?subject=Postulaci%C3%B3n%20para%20Cadista%20CAD%20%E2%80%94%20Vakania",
+      "description": "Nos encontramos en la búsqueda de un(a) Cadista para incorporarse a nuestro equipo técnico con base en San Juan de Miraflores (SJM), Lima, participando en el desarrollo y elaboración de planos técnicos para proyectos de ingeniería y construcción.\n\nFunciones principales:\n• Elaborar, actualizar y corregir planos 2D y modelos/representaciones técnicas de acuerdo con las indicaciones de los ingenieros y especialistas del área.\n• Preparar láminas de presentación, membretes, escalas, acotados, detalles constructivos y archivos listos para impresión o plotteo.\n• Aplicar estándares de capas, bloques, estilos de texto y formatos establecidos por el área técnica.\n• Organizar, versionar y mantener ordenada la documentación gráfica y archivos CAD de cada proyecto.\n• Coordinar con las áreas de diseño, metrados, supervisión o ejecución para levantar observaciones y asegurar la compatibilidad de los planos.",
+      "requirements": "Estudios técnicos concluidos o en curso (o egresado) en Diseño Asistido por Computadora, Dibujo Técnico, Ingeniería Civil, Arquitectura o carreras afines.\nDominio sólido de AutoCAD (2D a nivel intermedio/avanzado); se valorará el conocimiento de Civil 3D o Revit según el tipo de proyecto.\nCapacidad para interpretar planos de arquitectura, estructuras, vialidad, topografía o instalaciones y aplicar criterios básicos de representación técnica.\nOrden, atención al detalle, cumplimiento de plazos y trabajo en equipo.\nResidencia en San Juan de Miraflores o distritos cercanos de Lima Sur, con disponibilidad para laborar en SJM.",
+      "closingDate": "2027-01-01T23:59:59-05:00",
+      "plan": "basic",
+      "packReferenceCode": null,
+      "packSlot": 1,
+      "status": "active",
+      "publishedAt": "2026-12-17T14:28:13.373Z",
+      "expiresAt": "2027-01-01T14:28:13.373Z",
+      "priorityUntil": null,
+      "isFeatured": false,
+      "isVerified": true,
+      "clicksToApply": 0,
+      "createdAt": "2026-12-17T14:28:13.373Z",
+      "updatedAt": "2026-12-17T14:32:00.000Z",
+      "company": "Copinsa Ingenieros SAC",
+      "sector": "Empresas Privadas Perú",
+      "contract_type": "Tiempo Completo",
+      "apply_url": "mailto:copinsa.ingenieros@gmail.com?subject=Postulaci%C3%B3n%20para%20Cadista%20CAD%20%E2%80%94%20Vakania",
+      "is_direct_apply": true,
+      "source": "Publicada directamente en Vakania",
+      "published_at": "2026-12-17",
+      "expires_at": "2027-01-01",
+      "is_active": true,
+      "is_featured": false,
+      "tools": [
+        "AutoCAD",
+        "Civil 3D",
+        "Revit"
+      ],
+      "tags": [
+        "Verificada",
+        "Empresas Privadas Perú",
+        "Postulación Directa con CV"
+      ]
+    },
     {
       "id": "bb966ef2814354f9",
       "title": "Asesor de back office (ATC) / Sin Experiencia / Elige Part o Full time",
