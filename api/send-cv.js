@@ -1,7 +1,7 @@
 // Serverless Function para Vercel: Envío Automático de CVs por Servidor
 // Entrega directa al empleador, confirmación al postulante y registro opcional para alertas de empleo afines.
 import { sendViaBrevo, upsertBrevoApplicant, escapeHtml, extractEmail } from './_brevo.js';
-import { getRequestIp } from './_audit.js';
+import { inspectConnectionAudit } from './_audit.js';
 import { getUpstashConfig, getSupabaseConfig } from './_publications.js';
 
 async function saveCandidateAlert(profile) {
@@ -155,6 +155,7 @@ export default async function handler(req, res) {
       modality,
       alertsOptIn,
       legalConsentAccepted,
+      clientMeta,
       targetEmail,
       clientIp,
       fileName,
@@ -181,7 +182,9 @@ export default async function handler(req, res) {
     if (!companyDestination) {
       return res.status(400).json({ error: 'La vacante no tiene un correo de recepción válido configurado.' });
     }
-    const resolvedIp = getRequestIp(req) || clientIp || 'Conexión verificada en servidor';
+    const audit = await inspectConnectionAudit(req, clientMeta);
+    const resolvedIp = audit.ip && audit.ip !== 'No expuesta' ? audit.ip : (clientIp || 'Conexión verificada en servidor');
+    const resolvedDevice = `${audit.deviceSummary} (${audit.deviceShortId})`;
     const sentAtPeru = new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' });
 
     const cleanPhone = (phone || '').replace(/\D/g, '');
@@ -255,6 +258,10 @@ export default async function handler(req, res) {
                 <span class="label">IP de Origen (Verificada):</span>
                 <span class="value">${escapeHtml(resolvedIp)}</span>
               </div>
+              <div class="row">
+                <span class="label">Dispositivo detectado:</span>
+                <span class="value">${escapeHtml(resolvedDevice)}</span>
+              </div>
             </div>
 
             ${message ? `
@@ -303,6 +310,7 @@ DATOS DEL CANDIDATO:
 - Correo electronico: ${email}
 - Fecha y hora de envio: ${new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' })}
 - IP verificada: ${resolvedIp}
+- Dispositivo: ${resolvedDevice}
 
 ${message ? `MENSAJE DE PRESENTACION:\n"${message}"\n\n` : ''}
 CURRICULUM VITAE ADJUNTO:
@@ -345,6 +353,11 @@ Este mensaje fue generado automaticamente a traves de Vakania - Bolsa de empleos
       alertsOptIn: wantsAlerts,
       legalConsentAccepted: hasLegalConsent,
       legalConsentAt: new Date().toISOString(),
+      ip: resolvedIp,
+      deviceSummary: audit.deviceSummary,
+      deviceShortId: audit.deviceShortId,
+      deviceId: audit.deviceId || '',
+      deviceHardwareSig: audit.deviceHardwareSig || '',
       updatedAt: new Date().toISOString()
     };
 

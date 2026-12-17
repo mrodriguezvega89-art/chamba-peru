@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendViaBrevo, escapeHtml } from './_brevo.js';
+import { sha256Hex } from './_audit.js';
 
 export const PUBLISH_FIELD_LIMITS = {
   companyName: 120,
@@ -202,15 +203,35 @@ function readLocalFeaturedJobs() {
   }
 }
 
-export async function checkFreePlanUsage({ ruc, companyEmail, communicationEmail }) {
+export async function checkFreePlanUsage({
+  ruc,
+  companyEmail,
+  communicationEmail,
+  deviceId = '',
+  deviceHardwareSig = '',
+  ip = '',
+  freeCookieMatched = false,
+  localFreeClaimed = false
+}) {
+  if (freeCookieMatched) {
+    return { used: true, reason: 'device_cookie', source: 'http_cookie' };
+  }
+  if (localFreeClaimed) {
+    return { used: true, reason: 'device_token', source: 'local_storage' };
+  }
+
   const candidates = [companyEmail, communicationEmail]
     .map((e) => String(e || '').trim().toLowerCase())
     .filter(Boolean);
+  const uniqueCandidates = [...new Set(candidates)];
   const candidateDomains = [...new Set(
-    candidates
+    uniqueCandidates
       .map((e) => extractEmailDomain(e))
       .filter((d) => isCorporateEmailDomain(d))
   )];
+  const cleanIp = String(ip || '').trim();
+  const cleanDeviceId = String(deviceId || '').trim();
+  const cleanHwSig = String(deviceHardwareSig || '').trim();
 
   // 1. Revisar catálogo estático existente (featured_jobs.json)
   const localFeatured = readLocalFeaturedJobs();
@@ -233,25 +254,50 @@ export async function checkFreePlanUsage({ ruc, companyEmail, communicationEmail
     if (candidateDomains.some((d) => jobDomains.includes(d))) {
       return { used: true, reason: 'corporate_domain', source: 'featured_jobs' };
     }
-    if (candidates.some((e) => jobEmails.includes(e))) {
+    if (uniqueCandidates.some((e) => jobEmails.includes(e))) {
       return { used: true, reason: 'email', source: 'featured_jobs' };
     }
   }
 
-  // 2. Revisar Upstash Redis / Vercel KV si está configurado
+  // 2. Revisar Upstash Redis / Vercel KV (RUC, dominio corporativo, correo exacto, token de dispositivo, huella hardware e IP)
   const kv = getUpstashConfig();
   if (kv) {
     try {
-      const checks = [];
-      if (ruc) checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_ruc:${ruc}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+      const keyedChecks = [];
+      if (ruc) keyedChecks.push({ key: `vakania_free_ruc:${ruc}`, reason: 'ruc' });
       for (const dom of candidateDomains) {
-        checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_domain:${dom}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+        keyedChecks.push({ key: `vakania_free_domain:${dom}`, reason: 'corporate_domain' });
       }
-      const results = await Promise.all(checks);
-      for (const r of results) {
-        if (!r.ok) continue;
-        const data = await r.json();
-        if (data?.result) return { used: true, reason: 'kv_record', source: 'upstash' };
+      for (const cand of uniqueCandidates) {
+        keyedChecks.push({ key: `vakania_free_email:${sha256Hex(cand)}`, reason: 'email' });
+      }
+      if (cleanDeviceId) {
+        keyedChecks.push({ key: `vakania_free_dev:${cleanDeviceId}`, reason: 'device_token' });
+      }
+      if (cleanHwSig) {
+        keyedChecks.push({ key: `vakania_free_fp:${cleanHwSig}`, reason: 'device_fingerprint' });
+      }
+      if (cleanIp && cleanHwSig) {
+        keyedChecks.push({ key: `vakania_free_ipfp:${sha256Hex(`${cleanIp}|${cleanHwSig}`)}`, reason: 'device_fingerprint' });
+      }
+      if (cleanIp) {
+        keyedChecks.push({ key: `vakania_free_ip:${sha256Hex(cleanIp)}`, reason: 'network_ip' });
+      }
+
+      const responses = await Promise.all(
+        keyedChecks.map((item) =>
+          fetch(`${kv.url}/get/${encodeURIComponent(item.key)}`, {
+            headers: { Authorization: `Bearer ${kv.token}` }
+          }).then(async (res) => {
+            if (!res.ok) return null;
+            const json = await res.json().catch(() => null);
+            return json?.result ? item.reason : null;
+          }).catch(() => null)
+        )
+      );
+      const matchedReason = responses.find(Boolean);
+      if (matchedReason) {
+        return { used: true, reason: matchedReason, source: 'upstash' };
       }
     } catch {
       // Continuar sin bloquear si KV falla temporalmente
@@ -266,6 +312,9 @@ export async function checkFreePlanUsage({ ruc, companyEmail, communicationEmail
       if (ruc) filters.push(`ruc.eq.${encodeURIComponent(ruc)}`);
       for (const dom of candidateDomains) {
         filters.push(`company_email.ilike.%40${encodeURIComponent(dom)}`);
+      }
+      for (const cand of uniqueCandidates) {
+        filters.push(`company_email.eq.${encodeURIComponent(cand)}`);
       }
       if (filters.length > 0) {
         const res = await fetch(
@@ -424,11 +473,29 @@ export async function persistDirectPublication(record) {
         await upstashCmd(kv, 'SADD', 'vakania_pending_ids', record.id);
       }
       if (record.plan === 'free') {
-        if (record.ruc) await upstashCmd(kv, 'SET', `vakania_free_ruc:${record.ruc}`, record.id);
-        const dom = extractEmailDomain(record.companyEmail);
-        if (isCorporateEmailDomain(dom)) {
-          await upstashCmd(kv, 'SET', `vakania_free_domain:${dom}`, record.id);
+        const freeLocks = [];
+        if (record.ruc) freeLocks.push([`vakania_free_ruc:${record.ruc}`, 0]);
+        for (const emailField of [record.companyEmail, record.communicationEmail]) {
+          const cleanMail = String(emailField || '').trim().toLowerCase();
+          if (!cleanMail) continue;
+          freeLocks.push([`vakania_free_email:${sha256Hex(cleanMail)}`, 0]);
+          const dom = extractEmailDomain(cleanMail);
+          if (isCorporateEmailDomain(dom)) {
+            freeLocks.push([`vakania_free_domain:${dom}`, 0]);
+          }
         }
+        if (record.deviceId) freeLocks.push([`vakania_free_dev:${record.deviceId}`, 15552000]);
+        if (record.deviceHardwareSig) freeLocks.push([`vakania_free_fp:${record.deviceHardwareSig}`, 15552000]);
+        if (record.ipFpHash) freeLocks.push([`vakania_free_ipfp:${record.ipFpHash}`, 15552000]);
+        if (record.ipHash) freeLocks.push([`vakania_free_ip:${record.ipHash}`, 2592000]);
+
+        await Promise.all(
+          freeLocks.map(([lockKey, ttlSec]) =>
+            ttlSec > 0
+              ? upstashCmd(kv, 'SET', lockKey, record.id, 'EX', String(ttlSec))
+              : upstashCmd(kv, 'SET', lockKey, record.id)
+          )
+        );
       }
       if (okSet && !result.persisted) {
         result.persisted = true;

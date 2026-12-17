@@ -1,7 +1,13 @@
 // Serverless Function para Vercel: Publicación directa de vacantes por empleadores
 import crypto from 'node:crypto';
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
-import { inspectConnectionAudit, renderAuditEmailHtml, renderAuditText } from './_audit.js';
+import {
+  inspectConnectionAudit,
+  renderAuditEmailHtml,
+  renderAuditText,
+  buildDeviceCookieHeaders,
+  sha256Hex
+} from './_audit.js';
 import {
   PUBLISH_FIELD_LIMITS,
   resolvePlan,
@@ -126,14 +132,21 @@ export default async function handler(req, res) {
       });
     }
 
-    // Paso 4 del flujo: verificar RUC / dominio corporativo y evitar uso repetido del plan gratuito
+    // Paso 4 del flujo: auditoría de dispositivo/IP + verificar RUC, dominio corporativo, correo, huella hardware y cookies
+    const audit = await inspectConnectionAudit(req, body.clientMeta);
+    const rawAuditIp = audit.ip && audit.ip !== 'No expuesta' ? audit.ip : '';
     const emailDomain = extractEmailDomain(cleanEmail);
     const hasCorpEmail = isCorporateEmailDomain(emailDomain);
     if (planConfig.id === 'free') {
       const freeCheck = await checkFreePlanUsage({
         ruc: cleanRuc,
         companyEmail: cleanEmail,
-        communicationEmail: cleanCommEmail
+        communicationEmail: cleanCommEmail,
+        deviceId: audit.deviceId,
+        deviceHardwareSig: audit.deviceHardwareSig,
+        ip: rawAuditIp,
+        freeCookieMatched: audit.freeCookieMatched,
+        localFreeClaimed: audit.localFreeClaimed
       });
       if (freeCheck.used) {
         const upgradeParams = new URLSearchParams({
@@ -201,8 +214,22 @@ export default async function handler(req, res) {
           }).catch(() => null);
         }
 
+        const isDeviceBlock = ['device_cookie', 'device_token', 'device_fingerprint', 'network_ip'].includes(freeCheck.reason);
+        const blockedMsg = isDeviceBlock
+          ? 'Ya se utilizó la publicación gratuita desde este dispositivo o red. La primera publicación gratis es 1 sola vez; elige Plan Básica (S/5) o superior para publicar este aviso.'
+          : 'Tu empresa ya utilizó su primera publicación gratis (1 vez por RUC, correo, dominio corporativo o dispositivo). Elige el plan Básica (S/5) o superior.';
+
+        const lockCookies = buildDeviceCookieHeaders({
+          deviceId: audit.deviceId,
+          freeClaimRef: audit.freeCookieRef || 'LOCKED'
+        });
+        if (lockCookies.length > 0) {
+          res.setHeader('Set-Cookie', lockCookies);
+        }
+
         return res.status(409).json({
-          error: 'Tu empresa ya utilizó su primera publicación gratis (1 vez por RUC o dominio corporativo). Elige el plan Básica (S/5) o superior.',
+          error: blockedMsg,
+          reason: freeCheck.reason,
           suggestedPlan: 'basic',
           upgradeUrl
         });
@@ -273,6 +300,12 @@ export default async function handler(req, res) {
       clicksToApply: 0,
       legalConsentAccepted: body.legalConsentAccepted !== false,
       legalConsentAt: createdAt,
+      deviceSummary: audit.deviceSummary,
+      deviceShortId: audit.deviceShortId,
+      deviceId: audit.deviceId || null,
+      deviceHardwareSig: audit.deviceHardwareSig || null,
+      ipHash: rawAuditIp ? sha256Hex(rawAuditIp) : null,
+      ipFpHash: rawAuditIp && audit.deviceHardwareSig ? sha256Hex(`${rawAuditIp}|${audit.deviceHardwareSig}`) : null,
 
       createdAt,
       updatedAt: createdAt
@@ -298,10 +331,7 @@ export default async function handler(req, res) {
       tools: String(rawTools || '').split(',').map((t) => t.trim()).filter(Boolean)
     };
 
-    const [audit, persistenceResult] = await Promise.all([
-      inspectConnectionAudit(req, body.clientMeta),
-      persistDirectPublication(directRecord)
-    ]);
+    const persistenceResult = await persistDirectPublication(directRecord);
 
     const adminEmail = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const sentAt = now.toLocaleString('es-PE', { timeZone: 'America/Lima' });
@@ -502,6 +532,14 @@ export default async function handler(req, res) {
         htmlContent: packSlotHtml,
         textContent: `Hola ${cleanContactName}, registramos tu vacante ${effectivePackSlot}/3 (${cleanTitle}) en tu Pack Reclutador ${rawPackRef} sin costo adicional.`
       }).catch(() => null);
+    }
+
+    const respCookies = buildDeviceCookieHeaders({
+      deviceId: audit.deviceId,
+      freeClaimRef: planConfig.id === 'free' ? referenceCode : ''
+    });
+    if (respCookies.length > 0) {
+      res.setHeader('Set-Cookie', respCookies);
     }
 
     return res.status(200).json({

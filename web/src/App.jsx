@@ -17,6 +17,11 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { maskDirectContactInfo, maskDirectContactText } from './utils/contactMasker';
+import {
+  collectClientDeviceMeta,
+  getLocalFreeClaim,
+  markLocalFreeClaim
+} from './utils/deviceFingerprint';
 
 // Normalización sin tildes para búsquedas y mapeo de URLs SEO
 const normalize = (str) => {
@@ -796,6 +801,7 @@ export default function App() {
     Boolean(initialUrlState.pendingPayment || initialUrlState.continueDraft)
   );
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
+  const [freeClaimedOnDevice, setFreeClaimedOnDevice] = useState(() => Boolean(getLocalFreeClaim()));
   const [showContactModal, setShowContactModal] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimerRef = useRef(null);
@@ -963,17 +969,7 @@ export default function App() {
     }
   };
 
-  const getClientMeta = () => {
-    try {
-      return {
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-        lang: navigator.language || '',
-        offsetMin: new Date().getTimezoneOffset()
-      };
-    } catch {
-      return {};
-    }
-  };
+  const getClientMeta = () => collectClientDeviceMeta();
 
   const copyAdminEmail = async () => {
     try {
@@ -1098,7 +1094,10 @@ export default function App() {
       showToast(`Retomaste tu solicitud pendiente (${savedPendingPayment.referenceCode}).`);
       return;
     }
-    setPlanType(selectedPlan);
+    const localFreeUsed = Boolean(getLocalFreeClaim());
+    if (localFreeUsed !== freeClaimedOnDevice) setFreeClaimedOnDevice(localFreeUsed);
+    const effectivePlan = selectedPlan === 'free' && localFreeUsed ? 'basic' : selectedPlan;
+    setPlanType(effectivePlan);
     setPubResult(null);
     setSubmitSuccess(false);
     setSubmitError('');
@@ -1110,13 +1109,16 @@ export default function App() {
     setPackSlotError('');
     setPubForm((prev) => ({
       ...prev,
-      closingDate: getDefaultClosingDate(selectedPlan)
+      closingDate: getDefaultClosingDate(effectivePlan)
     }));
     setProofForm({ operationNumber: '', notes: '', file: null });
     setProofSuccess(false);
     setProofError('');
     setCopiedRef(false);
     setShowPublishModal(true);
+    if (selectedPlan === 'free' && localFreeUsed) {
+      showToast('Este dispositivo ya usó su publicación gratuita. Seleccionamos Plan Básica (S/5).');
+    }
   };
 
   // Analítica silenciosa de visitas y clics (/api/metrics)
@@ -2016,6 +2018,7 @@ export default function App() {
             modality: selectedJob.contract_type || selectedJob.modality || '',
             alertsOptIn: Boolean(applyForm.alertsOptIn),
             legalConsentAccepted: true,
+            clientMeta: getClientMeta(),
             targetEmail: targetEmail || ADMIN_EMAIL,
             fileName: applyForm.file?.name,
             fileBase64: base64File
@@ -3382,6 +3385,13 @@ export default function App() {
             const apiData = contentType.includes('application/json') ? await apiRes.json() : null;
 
             if (apiRes.ok && apiData?.success) {
+              if (planType === 'free') {
+                markLocalFreeClaim({
+                  referenceCode: apiData.referenceCode,
+                  companyName: pubForm.companyName.trim()
+                });
+                setFreeClaimedOnDevice(true);
+              }
               stripPagoParamsFromUrl();
               setPubResult(apiData);
               savePendingPaymentState(apiData, {
@@ -3398,6 +3408,10 @@ export default function App() {
             }
 
             if (apiRes.status === 400 || apiRes.status === 409) {
+              if (apiRes.status === 409 && planType === 'free') {
+                markLocalFreeClaim({ referenceCode: 'LOCKED' });
+                setFreeClaimedOnDevice(true);
+              }
               setSubmitErrorSuggestedPlan(apiData?.suggestedPlan || '');
               setSubmitError(apiData?.error || 'Revisa los datos ingresados antes de continuar.');
               setIsSubmitting(false);
@@ -4045,11 +4059,19 @@ export default function App() {
                   <div className="plans-grid" role="radiogroup" aria-label="Planes de publicación">
                     {PUBLISH_PLANS.map((plan) => {
                       const active = planType === plan.id;
+                      const isFreeBlocked = plan.id === 'free' && freeClaimedOnDevice;
                       return (
                         <article
                           key={plan.id}
-                          className={`plan-card ${active ? 'active' : ''}`}
-                          onClick={() => selectPlanType(plan.id)}
+                          className={`plan-card ${active ? 'active' : ''} ${isFreeBlocked ? 'opacity-70' : ''}`}
+                          onClick={() => {
+                            if (isFreeBlocked) {
+                              selectPlanType('basic');
+                              showToast('Este dispositivo ya utilizó la publicación gratis. Elige desde S/5.');
+                              return;
+                            }
+                            selectPlanType(plan.id);
+                          }}
                         >
                           <span>{plan.name}</span>
                           <strong>{plan.price}</strong>
@@ -4064,14 +4086,15 @@ export default function App() {
                           </ul>
                           <button
                             type="button"
+                            disabled={isFreeBlocked}
                             onClick={(e) => {
                               e.stopPropagation();
-                              selectPlanType(plan.id);
+                              if (!isFreeBlocked) selectPlanType(plan.id);
                             }}
                             aria-pressed={active}
                             className={`vk-button vk-button-small w-full ${active ? 'vk-button-primary' : 'vk-button-secondary'}`}
                           >
-                            {active ? 'Seleccionado ✓' : plan.buttonLabel}
+                            {isFreeBlocked ? 'Ya usada en este equipo' : active ? 'Seleccionado ✓' : plan.buttonLabel}
                           </button>
                         </article>
                       );
@@ -4614,7 +4637,7 @@ export default function App() {
                   <strong>Vakania nunca almacena archivos CV en sus servidores</strong>; únicamente conserva tu correo y preferencias laborales cuando corresponda emitir confirmaciones o alertas autorizadas.
                 </p>
                 <p>
-                  <strong>4. Encargados tecnológicos y navegador:</strong> Para el envío confiable de correos transaccionales y el alojamiento seguro de la web se emplean proveedores especializados (Vercel, Brevo/SMTP, Upstash y Supabase) sujetos a medidas de confidencialidad y seguridad técnica. Las vacantes guardadas y el historial local en tu dispositivo se conservan únicamente mediante <code>localStorage</code>.
+                  <strong>4. Encargados tecnológicos, seguridad antifraude y navegador:</strong> Para el envío confiable de correos transaccionales, el alojamiento seguro de la web y la prevención de abusos (como limitar el plan gratuito a una vez por empresa y dispositivo mediante identificadores técnicos anónimos cifrados, cookies de seguridad e IP de conexión) se emplean proveedores especializados (Vercel, Brevo/SMTP, Upstash y Supabase) sujetos a medidas de confidencialidad y seguridad técnica. Las vacantes guardadas y el historial local en tu dispositivo se conservan únicamente mediante <code>localStorage</code>.
                 </p>
                 <p>
                   <strong>5. Derechos ARCO y revocación gratuita del consentimiento:</strong> Puedes ejercer gratuitamente en cualquier momento tus derechos de{' '}
@@ -4638,7 +4661,7 @@ export default function App() {
                   </p>
                 </div>
                 <p>
-                  <strong>3. Reglas para empresas y publicaciones directas:</strong> Las empresas y reclutadores son responsables de la veracidad, vigencia y legalidad de sus ofertas (prohibiéndose anuncios discriminatorios conforme a la <strong>Ley N.º 26772</strong> o que soliciten cobros a postulantes). El plan <em>Primera publicación gratis</em> aplica una sola vez por empresa/RUC o dominio corporativo. Para proteger a los candidatos y canalizar postulaciones seguras a través de Vakania, el sistema enmascara automáticamente correos electrónicos y teléfonos incluidos en la descripción o requisitos de un aviso. Los planes pagos (Básica S/5, Prioritaria S/10, Destacada S/20 y Pack Reclutador S/25) se activan tras verificar el abono y aprobar la revisión editorial, y no son reembolsables una vez activados, salvo falla técnica atribuible a Vakania.
+                  <strong>3. Reglas para empresas y publicaciones directas:</strong> Las empresas y reclutadores son responsables de la veracidad, vigencia y legalidad de sus ofertas (prohibiéndose anuncios discriminatorios conforme a la <strong>Ley N.º 26772</strong> o que soliciten cobros a postulantes). El plan <em>Primera publicación gratis</em> aplica una sola vez por empresa, RUC, dominio corporativo, correo o dispositivo, validado mediante controles antifraude de dispositivo, IP y revisión editorial. Para proteger a los candidatos y canalizar postulaciones seguras a través de Vakania, el sistema enmascara automáticamente correos electrónicos y teléfonos incluidos en la descripción o requisitos de un aviso. Los planes pagos (Básica S/5, Prioritaria S/10, Destacada S/20 y Pack Reclutador S/25) se activan tras verificar el abono y aprobar la revisión editorial, y no son reembolsables una vez activados, salvo falla técnica atribuible a Vakania.
                 </p>
                 <p>
                   <strong>4. Ofertas de fuentes externas:</strong> Las vacantes importadas de portales o entidades externas conservan su texto, salario y fuente original visibles y redirigen a la web oficial del empleador o entidad convocante (MTPE, SERVIR, empresas privadas), única responsable de cada proceso de selección y contratación.

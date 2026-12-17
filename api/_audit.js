@@ -1,7 +1,173 @@
-// Módulo compartido interno de Vercel: Auditoría silenciosa de IP real + detección heurística de VPN/Proxy
+// Módulo compartido interno de Vercel: Auditoría silenciosa de IP real, huella de dispositivo y cookies antifraude
+import crypto from 'node:crypto';
 import { escapeHtml } from './_brevo.js';
 
 const VPN_OR_DATACENTER_PATTERN = /nordvpn|proton|mullvad|expressvpn|surfshark|private internet access|cyberghost|windscribe|tunnelbear|vyprvpn|hola\b|ipvanish|hide\.me|warp|cloudflare|m247|datacamp|cdn77|hetzner|ovh|digitalocean|linode|akamai connected|vultr|amazon|aws|google cloud|azure|oracle|choopa|leaseweb|contabo|scaleway|upcloud|kamatera|frantech|buyvm|packet|teredo|tor\b/i;
+
+function getCookieSecret() {
+  return (
+    process.env.DEVICE_COOKIE_SECRET ||
+    process.env.ADMIN_ACTION_SECRET ||
+    process.env.BREVO_API_KEY ||
+    'vakania-device-guard-v1-2026'
+  );
+}
+
+export function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value || '')).digest('hex');
+}
+
+export function parseCookies(req) {
+  const header = String(req?.headers?.cookie || '');
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+export function signDeviceCookieValue(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getCookieSecret()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySignedDeviceCookie(rawValue) {
+  try {
+    const str = String(rawValue || '').trim();
+    const dotIdx = str.indexOf('.');
+    if (dotIdx <= 0) return null;
+    const encoded = str.slice(0, dotIdx);
+    const sig = str.slice(dotIdx + 1);
+    const expectedSig = crypto.createHmac('sha256', getCookieSecret()).update(encoded).digest('base64url');
+    const bufA = Buffer.from(sig, 'utf8');
+    const bufB = Buffer.from(expectedSig, 'utf8');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    return decoded && typeof decoded === 'object' ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildDeviceCookieHeaders({ deviceId, freeClaimRef }) {
+  const cookies = [];
+  const baseFlags = 'Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=31536000';
+  if (deviceId && /^[a-z0-9_-]{12,64}$/i.test(deviceId)) {
+    const signedDid = signDeviceCookieValue({ did: deviceId, iat: Date.now() });
+    cookies.push(`vk_did=${encodeURIComponent(signedDid)}; ${baseFlags}`);
+  }
+  if (freeClaimRef) {
+    const signedLock = signDeviceCookieValue({ claimed: true, ref: freeClaimRef, iat: Date.now() });
+    cookies.push(`vk_free_lock=${encodeURIComponent(signedLock)}; ${baseFlags}`);
+  }
+  return cookies;
+}
+
+function summarizeClientDevice(req, clientMeta = {}) {
+  const headers = req?.headers || {};
+  const ua = String(headers['user-agent'] || '');
+  const chMobile = String(headers['sec-ch-ua-mobile'] || '');
+  const chPlatform = String(headers['sec-ch-ua-platform'] || '').replace(/["']/g, '').trim();
+  const chModel = String(headers['sec-ch-ua-model'] || '').replace(/["']/g, '').trim();
+
+  const isTablet = /iPad|Tablet|PlayBook|Silk/i.test(ua);
+  const isMobile =
+    !isTablet &&
+    (chMobile === '?1' || clientMeta?.mobileHint === true || /Android|iPhone|iPod|Mobile|BlackBerry|IEMobile/i.test(ua));
+  const deviceType = isTablet ? 'tablet' : isMobile ? 'mobile' : 'desktop';
+
+  let osLabel = chPlatform || String(clientMeta?.platform || '').trim();
+  if (/iPhone|iPad|iPod/i.test(ua)) osLabel = 'iOS';
+  else if (/Android/i.test(ua)) osLabel = 'Android';
+  else if (/Windows NT/i.test(ua) || /Win/i.test(osLabel)) osLabel = 'Windows';
+  else if (/Mac OS X|macOS/i.test(ua) || /Mac/i.test(osLabel)) osLabel = 'macOS';
+  else if (/Linux/i.test(ua)) osLabel = 'Linux';
+  osLabel = osLabel || 'Sistema no reportado';
+
+  let browser = 'Navegador web';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet';
+  else if (/Chrome\/|CriOS\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\/|FxiOS\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome|Chromium/i.test(ua)) browser = 'Safari';
+
+  const formLabel = deviceType === 'mobile' ? '📱 Celular' : deviceType === 'tablet' ? '📱 Tablet' : '💻 PC / Laptop';
+  const modelPart = chModel ? ` (${chModel})` : '';
+  const screenRaw = String(clientMeta?.screen || '').trim().slice(0, 32);
+  const dprNum = Number(clientMeta?.dpr || 1);
+  const gpuRaw = String(clientMeta?.gpu || '').trim().slice(0, 140);
+  const canvasHash = String(clientMeta?.canvasHash || '').trim().slice(0, 32);
+  const fontSig = String(clientMeta?.fontSig || '').trim().slice(0, 32);
+  const coresNum = Number(clientMeta?.cores || 0);
+  const memNum = Number(clientMeta?.mem || 0);
+  const touchNum = Number(clientMeta?.touch || 0);
+
+  // Huella hardware estable entre navegación normal, Incógnito y limpieza de cookies/storage
+  const hasHardwareSignals = Boolean(screenRaw && screenRaw !== '0x0x0' && (canvasHash || gpuRaw || coresNum > 0));
+  const deviceHardwareSig = hasHardwareSignals
+    ? sha256Hex([
+        osLabel,
+        String(clientMeta?.platform || '').trim().toLowerCase(),
+        screenRaw,
+        String(clientMeta?.avail || '').trim(),
+        dprNum.toFixed(2),
+        coresNum,
+        memNum,
+        touchNum,
+        gpuRaw.toLowerCase(),
+        canvasHash,
+        fontSig,
+        String(clientMeta?.tz || '').trim()
+      ].join('|'))
+    : '';
+
+  const cookies = parseCookies(req);
+  const verifiedDid = verifySignedDeviceCookie(cookies.vk_did)?.did || '';
+  const clientDidRaw = String(clientMeta?.deviceId || '').trim();
+  const clientDid = /^[a-z0-9_-]{12,64}$/i.test(clientDidRaw) ? clientDidRaw : '';
+  const deviceId = verifiedDid || clientDid || '';
+  const freeCookiePayload = verifySignedDeviceCookie(cookies.vk_free_lock);
+
+  const screenDisplay = screenRaw && screenRaw !== '0x0x0'
+    ? `${screenRaw.replace(/x\d+$/, '')}${dprNum > 1 ? ` @${dprNum}x` : ''}`
+    : '';
+  const hwExtras = [
+    screenDisplay ? `Pant: ${screenDisplay}` : '',
+    coresNum > 0 ? `${coresNum} núcleos` : '',
+    memNum > 0 ? `${memNum} GB RAM` : ''
+  ].filter(Boolean).join(' · ');
+
+  const deviceSummary = `${formLabel} ${osLabel}${modelPart} · ${browser}${screenDisplay ? ` (${screenDisplay})` : ''}`;
+  const deviceShortId = deviceHardwareSig
+    ? `#FP-${deviceHardwareSig.slice(0, 10).toUpperCase()}`
+    : (deviceId ? `#ID-${deviceId.slice(-8).toUpperCase()}` : 'Sin huella');
+
+  return {
+    deviceType,
+    deviceSummary,
+    deviceId,
+    deviceHardwareSig,
+    deviceShortId,
+    deviceGpu: gpuRaw || 'No reportada',
+    deviceHwDetails: hwExtras || 'Sin telemetría de hardware',
+    freeCookieMatched: Boolean(freeCookiePayload?.claimed),
+    freeCookieRef: freeCookiePayload?.ref || '',
+    localFreeClaimed: Boolean(clientMeta?.localFreeClaimed)
+  };
+}
 
 export function getRequestIp(req) {
   const headers = req?.headers || {};
@@ -59,6 +225,7 @@ export async function inspectConnectionAudit(req, clientMeta = {}) {
   const browserTz = String(clientMeta?.tz || '').trim();
   const browserLang = String(clientMeta?.lang || '').trim();
   const offsetMin = Number.isFinite(Number(clientMeta?.offsetMin)) ? Number(clientMeta.offsetMin) : null;
+  const deviceInfo = summarizeClientDevice(req, clientMeta);
 
   let intel = null;
   if (ip) {
@@ -157,6 +324,7 @@ export async function inspectConnectionAudit(req, clientMeta = {}) {
     browserTz: browserTz || 'No reportada',
     browserLang: browserLang || 'No reportado',
     userAgent: geoHints.userAgent || 'No reportado',
+    ...deviceInfo,
     signals,
     riskLevel,
     riskBadge,
@@ -179,7 +347,9 @@ export function renderAuditEmailHtml(audit) {
       <p style="margin: 3px 0;"><strong>IP Real (Servidor):</strong> <code>${escapeHtml(audit.ip)}</code></p>
       <p style="margin: 3px 0;"><strong>Ubicación IP:</strong> ${escapeHtml(audit.locationLabel)}</p>
       <p style="margin: 3px 0;"><strong>ISP / ASN:</strong> ${escapeHtml(audit.providerLabel)}${audit.isMobile ? ' (Red Móvil)' : ''}</p>
-      <p style="margin: 3px 0;"><strong>Navegador:</strong> Zona ${escapeHtml(audit.browserTz)} | Idioma ${escapeHtml(audit.browserLang)}</p>
+      <p style="margin: 3px 0;"><strong>Dispositivo detectado:</strong> ${escapeHtml(audit.deviceSummary)} · <code>${escapeHtml(audit.deviceShortId)}</code></p>
+      <p style="margin: 3px 0;"><strong>Hardware / GPU:</strong> ${escapeHtml(audit.deviceHwDetails)} | GPU: ${escapeHtml(audit.deviceGpu)}</p>
+      <p style="margin: 3px 0;"><strong>Navegador:</strong> Zona ${escapeHtml(audit.browserTz)} | Idioma ${escapeHtml(audit.browserLang)}${audit.deviceId ? ` | Token: <code>${escapeHtml(audit.deviceId.slice(0, 14))}…</code>` : ''}</p>
       ${signalList}
       <p style="margin: 8px 0 0; font-size: 10px; color: #64748b;">UA: ${escapeHtml(audit.userAgent)}</p>
     </div>
@@ -194,6 +364,8 @@ export function renderAuditText(audit) {
     `- IP Real (Servidor): ${audit.ip}`,
     `- Ubicacion IP: ${audit.locationLabel}`,
     `- ISP / ASN: ${audit.providerLabel}`,
+    `- Dispositivo: ${audit.deviceSummary} (${audit.deviceShortId})`,
+    `- Hardware / GPU: ${audit.deviceHwDetails} | GPU: ${audit.deviceGpu}`,
     `- Navegador TZ/Idioma: ${audit.browserTz} / ${audit.browserLang}`,
     `- Senales: ${reasons}`
   ].join('\n');
