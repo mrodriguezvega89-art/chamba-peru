@@ -16,6 +16,7 @@ import {
   AlertCircle,
   ChevronDown
 } from 'lucide-react';
+import { maskDirectContactInfo, maskDirectContactText } from './utils/contactMasker';
 
 // Normalización sin tildes para búsquedas y mapeo de URLs SEO
 const normalize = (str) => {
@@ -776,6 +777,7 @@ export default function App() {
   const [submitError, setSubmitError] = useState('');
   const [submitErrorSuggestedPlan, setSubmitErrorSuggestedPlan] = useState('');
   const [truncatedFieldNotice, setTruncatedFieldNotice] = useState('');
+  const [redactedContactField, setRedactedContactField] = useState('');
   const [showExtraPubFields, setShowExtraPubFields] = useState(() =>
     Boolean(
       initialUrlState.continueDraft &&
@@ -797,8 +799,8 @@ export default function App() {
         modality: c.modality || 'Tiempo Completo',
         salary: c.salary || '',
         applicationUrl: c.applicationUrl || '',
-        description: c.description || '',
-        requirements: c.requirements || '',
+        description: maskDirectContactText(c.description || ''),
+        requirements: maskDirectContactText(c.requirements || ''),
         closingDate: c.closingDate || getDefaultClosingDate(c.planId)
       };
     }
@@ -827,13 +829,27 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 3200);
   };
 
-  const updatePubField = (field, rawValue) => {
+  const applyLimitedFieldUpdate = (setter, field, rawValue, noticeSetter = null) => {
     const limit = PUBLISH_FIELD_LIMITS[field];
-    const nextValue = limit ? String(rawValue || '').slice(0, limit) : rawValue;
-    setPubForm((prev) => ({ ...prev, [field]: nextValue }));
-    if ((field === 'description' || field === 'requirements') && limit && nextValue.length < limit) {
-      setTruncatedFieldNotice((prev) => (prev === field ? '' : prev));
+    let nextValue = limit ? String(rawValue || '').slice(0, limit) : rawValue;
+    if (field === 'description' || field === 'requirements') {
+      const masked = maskDirectContactInfo(nextValue);
+      if (masked.redacted) {
+        nextValue = masked.text;
+        setRedactedContactField(field);
+        showToast('Los correos y teléfonos en descripción/requisitos se ocultan con asteriscos (***); las postulaciones llegan por la web.');
+      } else if (redactedContactField === field && !nextValue.includes('****')) {
+        setRedactedContactField('');
+      }
     }
+    setter((prev) => ({ ...prev, [field]: nextValue }));
+    if (noticeSetter && (field === 'description' || field === 'requirements') && limit && nextValue.length < limit) {
+      noticeSetter((prev) => (prev === field ? '' : prev));
+    }
+  };
+
+  const updatePubField = (field, rawValue) => {
+    applyLimitedFieldUpdate(setPubForm, field, rawValue, setTruncatedFieldNotice);
   };
 
   const handleTextareaPaste = (field, e) => {
@@ -1896,7 +1912,6 @@ export default function App() {
       formData.append('Correo Electronico', applyForm.email.trim());
       formData.append('Puesto al que postula', selectedJob.title);
       formData.append('Empresa Destino', selectedJob.company);
-      formData.append('Correo Oficial de la Empresa', targetEmail || ADMIN_EMAIL);
       formData.append('Curriculum Vitae', applyForm.file);
       formData.append('_subject', `[Vakania] Postulación con CV: ${selectedJob.title} - ${applyForm.name.trim()}`);
       formData.append('_replyto', applyForm.email.trim());
@@ -1914,13 +1929,12 @@ export default function App() {
           throw new Error('Error de red');
         }
       } catch {
-        setApplyError('Hubo una demora de red. También puedes enviarlo por correo abajo.');
+        setApplyError(`Hubo una demora de red. Intenta nuevamente en unos segundos o escribe a ${ADMIN_EMAIL}.`);
       } finally {
         setIsApplying(false);
       }
     };
 
-    const mailtoApplyUrl = `mailto:${targetEmail || ADMIN_EMAIL}?cc=${ADMIN_EMAIL}&subject=${encodeURIComponent(`Postulación para ${selectedJob.title}`)}`;
     const sublineItems = [
       `${selectedJob.location || 'Perú'}`,
       selectedJob.contract_type || selectedJob.modality || 'Tiempo completo',
@@ -2023,7 +2037,10 @@ export default function App() {
 
         <h4>Sobre esta oportunidad</h4>
         <p className="detail-desc-text">
-          {selectedJob.responsibilities || selectedJob.description?.split('Requisitos:')[0] || selectedJob.description}
+          {(() => {
+            const rawDescText = selectedJob.responsibilities || selectedJob.description?.split('Requisitos:')[0] || selectedJob.description || '';
+            return origin.sourceType === 'direct' ? maskDirectContactText(rawDescText) : rawDescText;
+          })()}
         </p>
 
         {jobDetailLoading && (
@@ -2038,7 +2055,7 @@ export default function App() {
             <h4>Lo que necesitas</h4>
             <ul className="detail-list">
               {reqList.map((req, idx) => (
-                <li key={idx}>{req}</li>
+                <li key={idx}>{origin.sourceType === 'direct' ? maskDirectContactText(req) : req}</li>
               ))}
             </ul>
           </>
@@ -2093,9 +2110,9 @@ export default function App() {
               <form onSubmit={handleApplySubmit} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-sm text-[#12213f]">Postular directamente con tu CV</strong>
-                  <a href={mailtoApplyUrl} className="text-xs text-[#1557d1] font-semibold hover:underline">
-                    Abrir por correo
-                  </a>
+                  <span className="text-[11px] text-[#0b6b5c] font-semibold">
+                    Canal directo Vakania
+                  </span>
                 </div>
                 {applyError && (
                   <p className="text-xs text-[#c83d3d] font-semibold flex items-center gap-1.5">
@@ -2961,6 +2978,7 @@ export default function App() {
           setSubmitError('');
           setSubmitErrorSuggestedPlan('');
           setTruncatedFieldNotice('');
+          setRedactedContactField('');
           setShowExtraPubFields(false);
           setClosingDateEdited(false);
           setPackComposerSlot(null);
@@ -2980,6 +2998,7 @@ export default function App() {
           setSubmitError('');
           setSubmitErrorSuggestedPlan('');
           setTruncatedFieldNotice('');
+          setRedactedContactField('');
           setShowExtraPubFields(false);
           setClosingDateEdited(false);
           setPackComposerSlot(null);
@@ -3111,8 +3130,8 @@ export default function App() {
           const trimmedCompany = pubForm.companyName.trim();
           const trimmedEmail = pubForm.companyEmail.trim().toLowerCase();
           const trimmedCommEmail = pubForm.communicationEmail.trim().toLowerCase();
-          const trimmedDesc = pubForm.description.trim();
-          const trimmedReq = pubForm.requirements.trim();
+          const trimmedDesc = maskDirectContactText(pubForm.description.trim());
+          const trimmedReq = maskDirectContactText(pubForm.requirements.trim());
 
           if (
             !trimmedTitle ||
@@ -3293,9 +3312,7 @@ export default function App() {
         };
 
         const updatePackSlotField = (field, rawValue) => {
-          const limit = PUBLISH_FIELD_LIMITS[field];
-          const nextVal = limit ? String(rawValue || '').slice(0, limit) : rawValue;
-          setPackSlotForm((prev) => ({ ...prev, [field]: nextVal }));
+          applyLimitedFieldUpdate(setPackSlotForm, field, rawValue);
         };
 
         const handlePackSlotSubmit = async (e) => {
@@ -3303,8 +3320,8 @@ export default function App() {
           const slotNum = packComposerSlot || 2;
           const packRef = savedPendingPayment?.referenceCode || pubResult?.packReferenceCode || pubResult?.referenceCode || '';
           const trimmedTitle = packSlotForm.title.trim();
-          const trimmedDesc = packSlotForm.description.trim();
-          const trimmedReq = packSlotForm.requirements.trim();
+          const trimmedDesc = maskDirectContactText(packSlotForm.description.trim());
+          const trimmedReq = maskDirectContactText(packSlotForm.requirements.trim());
           const trimmedEmail = (pubForm.companyEmail || savedPendingPayment?.companyEmail || '').trim().toLowerCase();
           const trimmedCompany = (pubForm.companyName || savedPendingPayment?.companyName || '').trim();
 
@@ -3460,8 +3477,8 @@ export default function App() {
                 rows: 3,
                 label: 'Descripción del puesto',
                 visibleLabel: 'Descripción y funciones del puesto *',
-                placeholder: 'Describe responsabilidades, horario y lugar o condiciones principales...',
-                hint: 'Funciones, horario y beneficios principales'
+                placeholder: 'Describe responsabilidades, horario y condiciones (sin correos ni teléfonos)...',
+                hint: 'Funciones y condiciones · sin correos ni teléfonos'
               },
               {
                 id: `${idPrefix}-requirements`,
@@ -3469,8 +3486,8 @@ export default function App() {
                 rows: 2,
                 label: 'Requisitos del puesto',
                 visibleLabel: 'Requisitos mínimos *',
-                placeholder: 'Indica estudios, experiencia mínima, brevete o herramientas requeridas...',
-                hint: 'Formación, experiencia, software o licencia'
+                placeholder: 'Indica estudios, experiencia o herramientas (sin correos ni teléfonos)...',
+                hint: 'Formación y herramientas · sin correos ni teléfonos'
               }
             ].map(({ id, field, rows, label, visibleLabel, placeholder, hint }) => {
               const maxLen = PUBLISH_FIELD_LIMITS[field];
@@ -3503,16 +3520,18 @@ export default function App() {
                   >
                     <span
                       className={
-                        noticeField === field || isAtLimit
+                        noticeField === field || redactedContactField === field || isAtLimit
                           ? 'text-[#b45309] font-medium'
                           : 'text-[#60708c]'
                       }
                     >
-                      {noticeField === field
-                        ? `Texto pegado ajustado automáticamente al máximo de ${maxLen.toLocaleString('es-PE')} caracteres.`
-                        : isAtLimit
-                          ? `Alcanzaste el límite de ${maxLen.toLocaleString('es-PE')} caracteres.`
-                          : hint}
+                      {redactedContactField === field
+                        ? 'Correos y teléfonos ocultados con asteriscos (***): las postulaciones llegan por la web.'
+                        : noticeField === field
+                          ? `Texto pegado ajustado automáticamente al máximo de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                          : isAtLimit
+                            ? `Alcanzaste el límite de ${maxLen.toLocaleString('es-PE')} caracteres.`
+                            : hint}
                     </span>
                     <span
                       className={`tabular-nums font-medium ${

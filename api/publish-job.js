@@ -14,7 +14,8 @@ import {
   getPaymentInstructions,
   checkFreePlanUsage,
   persistDirectPublication,
-  buildAdminStatusMailtos
+  buildAdminStatusMailtos,
+  maskDirectContactInfo
 } from './_publications.js';
 
 export default async function handler(req, res) {
@@ -64,8 +65,11 @@ export default async function handler(req, res) {
     const cleanLocation = String(rawLocation).trim();
     const cleanCategory = String(rawCategory || 'Empresas Privadas Perú').trim();
     const cleanModality = String(rawModality).trim();
-    const cleanDescription = String(rawDescription).trim();
-    const cleanRequirements = String(rawRequirements).trim();
+    const descMask = maskDirectContactInfo(String(rawDescription).trim());
+    const reqMask = maskDirectContactInfo(String(rawRequirements).trim());
+    const cleanDescription = descMask.text;
+    const cleanRequirements = reqMask.text;
+    const contactInfoRedacted = descMask.redacted || reqMask.redacted;
     const cleanClosingDate = String(rawClosingDate).trim();
     const cleanContactName = String(rawContactName || cleanCompany).trim();
     const cleanPhone = String(rawPhone || '').trim();
@@ -348,6 +352,7 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Correo para CVs:</strong> ${escapeHtml(cleanEmail || '-')} · <strong>Correo comunicaciones:</strong> ${escapeHtml(cleanCommEmail || cleanEmail || '-')}</p>
             <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanPhone || '-')}</p>
             <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · cupo ${effectivePackSlot}/${planConfig.slots} · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${effectivePricePen}${isPackFollowup ? ` (Cubierto por Pack ${escapeHtml(rawPackRef)})` : ''}</p>
+            ${contactInfoRedacted ? '<p style="margin: 6px 0 0; color: #b45309; font-weight: 700;">⚠️ Se ocultaron automáticamente correos o teléfonos con asteriscos en la descripción/requisitos para canalizar CVs por Vakania.</p>' : ''}
           </div>
           ${cleanCommEmail ? `
             <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
@@ -511,6 +516,7 @@ export default async function handler(req, res) {
       paymentInstructions,
       resumeUrl,
       persistence: persistenceResult,
+      contactInfoRedacted,
       messageId: brevoRes.data?.messageId
     });
   } catch (err) {

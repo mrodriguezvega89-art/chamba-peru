@@ -17,6 +17,7 @@ from sources.remote_apis import get_remote_jobs
 from sources.ats_boards import get_ats_jobs
 from database import save_to_json, sync_to_supabase
 from seo_generator import generate_seo_assets
+from contact_masker import mask_direct_contact_info
 
 SPANISH_MONTHS = {
     'ene': 1, 'enero': 1, 'feb': 2, 'febrero': 2, 'mar': 3, 'marzo': 3,
@@ -159,6 +160,13 @@ def run_synchronization():
                     fj.setdefault("sourceName", "Publicada directamente en Vakania")
                     fj.setdefault("source", fj["sourceName"])
                     fj["is_directory"] = False
+                    # Ocultar automáticamente correos o teléfonos en descripción/requisitos de avisos directos
+                    if fj.get("description"):
+                        fj["description"] = mask_direct_contact_info(fj["description"])
+                    if fj.get("requirements"):
+                        fj["requirements"] = mask_direct_contact_info(fj["requirements"])
+                    if fj.get("responsibilities"):
+                        fj["responsibilities"] = mask_direct_contact_info(fj["responsibilities"])
                     # Nunca forzar is_featured / isVerified por defecto; respetar plan y priorityUntil
                     pri_until = (fj.get("priorityUntil") or "")
                     pri_active = bool(pri_until and pri_until >= now_iso_sec)

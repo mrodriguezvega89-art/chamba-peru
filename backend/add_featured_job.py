@@ -5,6 +5,7 @@ import hashlib
 from datetime import datetime, timezone, timedelta
 import subprocess
 import shutil
+from contact_masker import mask_direct_contact_info
 
 def get_git_cmd():
     # 1. Verificar comando en PATH
@@ -79,9 +80,11 @@ def add_job(
 
     plan_tag = spec["label"]
 
-    full_desc = description.strip()
-    if requirements and requirements.strip():
-        full_desc = f"{full_desc}\n\nRequisitos:\n{requirements.strip()}"
+    clean_desc_only = mask_direct_contact_info(description.strip())
+    clean_req_only = mask_direct_contact_info(requirements.strip()) if requirements and requirements.strip() else ""
+    full_desc = clean_desc_only
+    if clean_req_only:
+        full_desc = f"{full_desc}\n\nRequisitos:\n{clean_req_only}"
 
     new_job = {
         "id": job_id,
@@ -97,8 +100,8 @@ def add_job(
         "contract_type": "Tiempo Completo",
         "sector": sector.strip() if sector else "Empresas Privadas Perú",
         "description": full_desc,
-        "requirements": requirements.strip() if requirements else "",
-        "responsibilities": description.strip() if description else "",
+        "requirements": clean_req_only,
+        "responsibilities": clean_desc_only if description else "",
         "applicationUrl": apply_url,
         "apply_url": apply_url,
         "employer_email": employer_email,
