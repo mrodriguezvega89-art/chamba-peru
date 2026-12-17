@@ -263,15 +263,14 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
   }
 
-  const [directJobs, ctRes, mtpeRes] = await Promise.all([
-    listActiveDirectPublicationsFromStorage().catch(() => []),
+  const [ctRes, mtpeRes] = await Promise.all([
     fetchComputrabajoLive(slug || null),
     fetchMtpeLive()
   ]);
 
   const seen = new Set();
   const merged = [];
-  for (const job of [...directJobs, ...ctRes.jobs, ...mtpeRes.jobs]) {
+  for (const job of [...ctRes.jobs, ...mtpeRes.jobs]) {
     if (!seen.has(job.id)) {
       seen.add(job.id);
       merged.push(job);
