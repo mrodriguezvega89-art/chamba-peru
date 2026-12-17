@@ -13,7 +13,8 @@ import {
   computeLifecycleDates,
   getPaymentInstructions,
   checkFreePlanUsage,
-  persistDirectPublication
+  persistDirectPublication,
+  buildAdminStatusMailtos
 } from './_publications.js';
 
 export default async function handler(req, res) {
@@ -29,6 +30,7 @@ export default async function handler(req, res) {
     const rawCompany = body.companyName || body.company || '';
     const rawRuc = body.ruc || '';
     const rawEmail = body.companyEmail || body.contactEmail || '';
+    const rawCommEmail = body.communicationEmail || '';
     const rawContactName = body.contactName || '';
     const rawPhone = body.contactPhone || body.phone || '';
     const rawTitle = body.title || '';
@@ -69,9 +71,10 @@ export default async function handler(req, res) {
     const cleanPhone = String(rawPhone || '').trim();
     const cleanSalary = String(rawSalary || '').trim() || null;
 
-    // Correo corporativo / contacto y URL oficial de postulación
+    // Correo de postulación (donde llegan CVs) vs correo opcional de comunicaciones
     const replyEmail = extractEmail(rawEmail || rawAppUrl);
     const cleanEmail = String(rawEmail || replyEmail || '').trim().toLowerCase();
+    const cleanCommEmail = extractEmail(rawCommEmail) || cleanEmail;
     const rawChannel = normalizeApplicationChannel(rawAppUrl) || (cleanEmail ? `mailto:${cleanEmail}` : '');
 
     // Paso 3 del flujo: revisar que tenga información mínima válida
@@ -93,7 +96,8 @@ export default async function handler(req, res) {
     const fieldLimitsToCheck = [
       { label: 'Razón social o empresa', value: cleanCompany, max: PUBLISH_FIELD_LIMITS.companyName },
       { label: 'Cargo o título del puesto', value: cleanTitle, max: PUBLISH_FIELD_LIMITS.title },
-      { label: 'Correo corporativo o de contacto', value: cleanEmail, max: PUBLISH_FIELD_LIMITS.companyEmail },
+      { label: 'Correo para recibir CVs', value: cleanEmail, max: PUBLISH_FIELD_LIMITS.companyEmail },
+      { label: 'Correo de comunicaciones', value: cleanCommEmail, max: PUBLISH_FIELD_LIMITS.communicationEmail },
       { label: 'Nombre de contacto', value: cleanContactName, max: PUBLISH_FIELD_LIMITS.contactName },
       { label: 'Teléfono de contacto', value: cleanPhone, max: PUBLISH_FIELD_LIMITS.contactPhone },
       { label: 'Sueldo referencial', value: cleanSalary || '', max: PUBLISH_FIELD_LIMITS.salary },
@@ -120,10 +124,81 @@ export default async function handler(req, res) {
     const emailDomain = extractEmailDomain(cleanEmail);
     const hasCorpEmail = isCorporateEmailDomain(emailDomain);
     if (planConfig.id === 'free') {
-      const freeCheck = await checkFreePlanUsage({ ruc: cleanRuc, companyEmail: cleanEmail });
+      const freeCheck = await checkFreePlanUsage({
+        ruc: cleanRuc,
+        companyEmail: cleanEmail,
+        communicationEmail: cleanCommEmail
+      });
       if (freeCheck.used) {
+        const upgradeParams = new URLSearchParams({
+          continuar: '1',
+          plan: 'basic',
+          empresa: cleanCompany.slice(0, 120),
+          cargo: cleanTitle.slice(0, 120),
+          correo: cleanEmail.slice(0, 120),
+          ubicacion: cleanLocation.slice(0, 60),
+          sector: cleanCategory.slice(0, 60),
+          modalidad: cleanModality.slice(0, 40)
+        });
+        if (cleanCommEmail && cleanCommEmail !== cleanEmail) {
+          upgradeParams.set('comunicacion', cleanCommEmail.slice(0, 120));
+        }
+        if (cleanSalary) upgradeParams.set('sueldo', cleanSalary.slice(0, 60));
+        if (rawAppUrl && !/^mailto:/i.test(rawAppUrl)) {
+          upgradeParams.set('web', String(rawAppUrl).trim().slice(0, 180));
+        }
+        upgradeParams.set('desc', cleanDescription.slice(0, 420));
+        upgradeParams.set('req', cleanRequirements.slice(0, 280));
+        const upgradeUrl = `https://vakania.com/?${upgradeParams.toString()}`;
+
+        const notifyUpgradeEmail = cleanCommEmail || cleanEmail;
+        if (notifyUpgradeEmail) {
+          const upgradeHtml = `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
+              <div style="background: #102a4c; color: #ffffff; padding: 20px 24px;">
+                <h2 style="margin: 0; font-size: 18px;">Tu empresa ya utilizó la publicación gratis</h2>
+                <p style="margin: 6px 0 0; font-size: 13px; color: #7de2cf;">Publica "${escapeHtml(cleanTitle)}" desde S/5 en Vakania</p>
+              </div>
+              <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.65;">
+                <p>Hola <strong>${escapeHtml(cleanContactName)}</strong>,</p>
+                <p>Notamos que intentaste publicar <strong>${escapeHtml(cleanTitle)}</strong> para <strong>${escapeHtml(cleanCompany)}</strong> con el plan gratuito, pero el beneficio de <em>Primera publicación gratis</em> aplica una sola vez por RUC o empresa.</p>
+                <p>Para que no tengas que volver a llenar tus datos, dejamos tu formulario <strong>prellenado automáticamente en el Plan Básica (S/ 5 · 15 días)</strong>:</p>
+                <div style="text-align: center; margin: 20px 0;">
+                  <a href="${escapeHtml(upgradeUrl)}" style="display: inline-block; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px;">
+                    Continuar con Plan Básica (S/5) y enviar →
+                  </a>
+                </div>
+                <p style="font-size: 12px; color: #4f5f79;">
+                  También puedes elegir dentro del enlace: <strong>Prioritaria (S/10 · 48h arriba)</strong>, <strong>Destacada (S/20 · 7 días arriba + reporte de clics)</strong> o <strong>Pack Reclutador (S/25 · 3 vacantes)</strong>.
+                </p>
+                <p style="font-size: 12px; color: #60708c;">Consultas: <a href="mailto:contacto@vakania.com">contacto@vakania.com</a></p>
+              </div>
+            </div>
+          `;
+          const upgradeText = [
+            `Hola ${cleanContactName},`,
+            `Tu empresa (${cleanCompany}) ya utilizo su primera publicacion gratuita.`,
+            `Puedes publicar "${cleanTitle}" ahora mismo con el Plan Basica (S/5 · 15 dias) usando tus datos ya rellenados aqui:`,
+            upgradeUrl,
+            ``,
+            `Equipo Vakania · contacto@vakania.com`
+          ].join('\n');
+
+          await sendViaBrevo({
+            toEmail: notifyUpgradeEmail,
+            toName: cleanContactName,
+            replyToEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+            replyToName: 'Vakania',
+            subject: `Ya usaste tu publicación gratis — Publica "${cleanTitle}" desde S/5 en Vakania`,
+            htmlContent: upgradeHtml,
+            textContent: upgradeText
+          }).catch(() => null);
+        }
+
         return res.status(409).json({
-          error: 'Tu empresa ya utilizó su primera publicación gratis (1 vez por RUC o dominio corporativo). Elige el plan Básica (S/5) o superior.'
+          error: 'Tu empresa ya utilizó su primera publicación gratis (1 vez por RUC o dominio corporativo). Elige el plan Básica (S/5) o superior.',
+          suggestedPlan: 'basic',
+          upgradeUrl
         });
       }
     }
@@ -165,6 +240,7 @@ export default async function handler(req, res) {
       companyName: cleanCompany,
       ruc: cleanRuc,
       companyEmail: cleanEmail || '',
+      communicationEmail: cleanCommEmail || cleanEmail || '',
       contactName: cleanContactName,
       contactPhone: cleanPhone || null,
       title: cleanTitle,
@@ -225,8 +301,22 @@ export default async function handler(req, res) {
       : null;
 
     const resumeUrl = effectivePricePen > 0
-      ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${effectivePricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(cleanCompany)}&cargo=${encodeURIComponent(cleanTitle)}&correo=${encodeURIComponent(cleanEmail || '')}`
+      ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${effectivePricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(cleanCompany)}&cargo=${encodeURIComponent(cleanTitle)}&correo=${encodeURIComponent(cleanEmail || '')}&comm=${encodeURIComponent(cleanCommEmail || cleanEmail || '')}`
       : null;
+
+    const { approveMailto, paymentErrorMailto } = buildAdminStatusMailtos({
+      toEmail: cleanCommEmail || cleanEmail,
+      referenceCode,
+      jobId: generatedId,
+      companyName: cleanCompany,
+      title: cleanTitle,
+      planLabel: `${planConfig.label}${effectivePricePen ? ` (S/${effectivePricePen})` : ' (Gratis)'}`,
+      startDate: previewDates.publishedAt.slice(0, 10),
+      endDate: parsedClosingIso ? parsedClosingIso.slice(0, 10) : previewDates.expiresAt.slice(0, 10),
+      applicationChannel: cleanApplicationUrl,
+      amountPen: effectivePricePen,
+      resumeUrl: resumeUrl || ''
+    });
 
     const riskTitleTag = audit.riskLevel === 'ALTO' ? '⚠️ [POSIBLE VPN]' : audit.riskLevel === 'MEDIO' ? '⚡ [REVISAR IP]' : '';
     const rucCorpStatus = [
@@ -254,10 +344,22 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Cargo:</strong> ${escapeHtml(cleanTitle)}</p>
             <p style="margin: 4px 0;"><strong>Ubicación / Modalidad / Categoría:</strong> ${escapeHtml(cleanLocation)} · ${escapeHtml(cleanModality)} · ${escapeHtml(cleanCategory)}</p>
             <p style="margin: 4px 0;"><strong>Sueldo:</strong> ${escapeHtml(cleanSalary || 'No especificado')} | <strong>Cierre:</strong> ${escapeHtml(cleanClosingDate)}</p>
-            <p style="margin: 4px 0;"><strong>Canal de postulación:</strong> ${escapeHtml(cleanApplicationUrl)}</p>
-            <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanEmail || '-')} · ${escapeHtml(cleanPhone || '-')}</p>
+            <p style="margin: 4px 0;"><strong>Canal de postulación (donde llegan CVs):</strong> ${escapeHtml(cleanApplicationUrl)}</p>
+            <p style="margin: 4px 0;"><strong>Correo para CVs:</strong> ${escapeHtml(cleanEmail || '-')} · <strong>Correo comunicaciones:</strong> ${escapeHtml(cleanCommEmail || cleanEmail || '-')}</p>
+            <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanPhone || '-')}</p>
             <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · cupo ${effectivePackSlot}/${planConfig.slots} · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${effectivePricePen}${isPackFollowup ? ` (Cubierto por Pack ${escapeHtml(rawPackRef)})` : ''}</p>
           </div>
+          ${cleanCommEmail ? `
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
+              <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #102a4c;">Respuestas rápidas al solicitante (${escapeHtml(cleanCommEmail)}):</p>
+              <a href="${escapeHtml(approveMailto)}" style="display: inline-block; margin: 0 8px 6px 0; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
+                ✓ Aprobar y enviar enlace directo →
+              </a>
+              ${effectivePricePen > 0 ? `<a href="${escapeHtml(paymentErrorMailto)}" style="display: inline-block; margin: 0 0 6px; background: #b91c1c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
+                ✕ Error en pago →
+              </a>` : ''}
+            </div>
+          ` : ''}
           <p><strong>Descripción:</strong><br/>${escapeHtml(cleanDescription).replace(/\n/g, '<br/>')}</p>
           <p><strong>Requisitos:</strong><br/>${escapeHtml(cleanRequirements).replace(/\n/g, '<br/>')}</p>
           ${renderAuditEmailHtml(audit)}
@@ -279,7 +381,7 @@ export default async function handler(req, res) {
       `Cargo: ${cleanTitle}`,
       `Ubicacion: ${cleanLocation} | Modalidad: ${cleanModality} | Categoria: ${cleanCategory}`,
       `Canal postulacion: ${cleanApplicationUrl}`,
-      `Contacto: ${cleanContactName} | ${cleanEmail} | ${cleanPhone}`,
+      `Correo CVs: ${cleanEmail} | Correo comunicaciones: ${cleanCommEmail} | Tel: ${cleanPhone}`,
       '',
       'Descripcion:',
       cleanDescription,
@@ -313,8 +415,10 @@ export default async function handler(req, res) {
       });
     }
 
+    const applicantNotifyEmail = cleanCommEmail || cleanEmail;
     // Enviar acuse con enlace directo al solicitante (pago pendiente o vacante adicional de Pack)
-    if (effectivePricePen > 0 && cleanEmail && resumeUrl) {
+    if (effectivePricePen > 0 && applicantNotifyEmail && resumeUrl) {
+      const cvTargetDisplay = /^https?:\/\//i.test(cleanApplicationUrl) ? cleanApplicationUrl : (extractEmail(cleanApplicationUrl) || cleanEmail);
       const packInfoHtml = planConfig.id === 'recruiter'
         ? `<p style="background: #f0f9f6; border: 1px solid #bbdfd6; border-radius: 10px; padding: 10px 12px; color: #0b6b5c;"><strong>Pack Reclutador (3 vacantes):</strong> esta es tu vacante <strong>1 de 3</strong>. Con el mismo botón de abajo puedes volver en cualquier momento para registrar tus otras <strong>2 vacantes</strong> con el código <strong>${escapeHtml(referenceCode)}</strong> sin volver a pagar.</p>`
         : '';
@@ -330,6 +434,9 @@ export default async function handler(req, res) {
           <div style="padding: 20px 24px; font-size: 13px; color: #12213f; line-height: 1.6;">
             <p>Hola <strong>${escapeHtml(cleanContactName)}</strong>,</p>
             <p>Registramos la publicación de <strong>${escapeHtml(cleanTitle)}</strong> para <strong>${escapeHtml(cleanCompany)}</strong> en Vakania.</p>
+            <p style="background: #f6f8fb; border: 1px solid #dce4ef; border-radius: 8px; padding: 9px 12px; font-size: 12px;">
+              <strong>Canal de postulación configurado:</strong> los CVs de postulantes llegarán directamente a <strong>${escapeHtml(cvTargetDisplay)}</strong>.
+            </p>
             ${packInfoHtml}
             <p>Si cerraste la ventana antes de pagar o subir tu comprobante de Yape, puedes volver en un clic a esa pantalla con este botón:</p>
             <div style="text-align: center; margin: 20px 0;">
@@ -347,6 +454,7 @@ export default async function handler(req, res) {
         `Hola ${cleanContactName},`,
         `Registramos tu vacante "${cleanTitle}" (${cleanCompany}) en Vakania.`,
         `Codigo: ${referenceCode} | Plan: ${planConfig.label} | Monto: S/${effectivePricePen} PEN`,
+        `Los CVs llegaran directamente a: ${cvTargetDisplay}`,
         planConfig.id === 'recruiter'
           ? `Tu Pack incluye 3 vacantes de 15 dias cada una. Usa el siguiente enlace para subir tu comprobante y registrar tus otras 2 vacantes con el codigo ${referenceCode}:`
           : `Para volver al QR de Yape y enviar tu constancia en cualquier momento entra aqui:`,
@@ -356,7 +464,7 @@ export default async function handler(req, res) {
       ].join('\n');
 
       await sendViaBrevo({
-        toEmail: cleanEmail,
+        toEmail: applicantNotifyEmail,
         toName: cleanContactName,
         replyToEmail: adminEmail,
         replyToName: 'Vakania',
@@ -364,7 +472,7 @@ export default async function handler(req, res) {
         htmlContent: applicantHtml,
         textContent: applicantText
       }).catch(() => null);
-    } else if (isPackFollowup && cleanEmail) {
+    } else if (isPackFollowup && applicantNotifyEmail) {
       const packSlotHtml = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
           <div style="background: #102a4c; color: #ffffff; padding: 20px 24px;">
@@ -380,7 +488,7 @@ export default async function handler(req, res) {
         </div>
       `;
       await sendViaBrevo({
-        toEmail: cleanEmail,
+        toEmail: applicantNotifyEmail,
         toName: cleanContactName,
         replyToEmail: adminEmail,
         replyToName: 'Vakania',

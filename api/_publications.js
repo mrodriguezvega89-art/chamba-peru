@@ -6,6 +6,7 @@ export const PUBLISH_FIELD_LIMITS = {
   companyName: 120,
   title: 120,
   companyEmail: 120,
+  communicationEmail: 120,
   contactName: 80,
   contactPhone: 30,
   salary: 80,
@@ -199,10 +200,15 @@ function readLocalFeaturedJobs() {
   }
 }
 
-export async function checkFreePlanUsage({ ruc, companyEmail }) {
-  const emailDomain = extractEmailDomain(companyEmail);
-  const corpDomain = isCorporateEmailDomain(emailDomain) ? emailDomain : '';
-  const normEmail = String(companyEmail || '').trim().toLowerCase();
+export async function checkFreePlanUsage({ ruc, companyEmail, communicationEmail }) {
+  const candidates = [companyEmail, communicationEmail]
+    .map((e) => String(e || '').trim().toLowerCase())
+    .filter(Boolean);
+  const candidateDomains = [...new Set(
+    candidates
+      .map((e) => extractEmailDomain(e))
+      .filter((d) => isCorporateEmailDomain(d))
+  )];
 
   // 1. Revisar catálogo estático existente (featured_jobs.json)
   const localFeatured = readLocalFeaturedJobs();
@@ -212,16 +218,20 @@ export async function checkFreePlanUsage({ ruc, companyEmail }) {
     if (!wasFree) continue;
 
     const jobRuc = normalizeRuc(job.ruc);
-    const jobEmail = String(job.companyEmail || job.employer_email || '').trim().toLowerCase();
-    const jobDomain = extractEmailDomain(jobEmail);
+    const jobEmails = [
+      String(job.companyEmail || '').trim().toLowerCase(),
+      String(job.employer_email || '').trim().toLowerCase(),
+      String(job.communicationEmail || '').trim().toLowerCase()
+    ].filter(Boolean);
+    const jobDomains = jobEmails.map((e) => extractEmailDomain(e)).filter(Boolean);
 
     if (ruc && jobRuc && ruc === jobRuc) {
       return { used: true, reason: 'ruc', source: 'featured_jobs' };
     }
-    if (corpDomain && jobDomain && corpDomain === jobDomain) {
+    if (candidateDomains.some((d) => jobDomains.includes(d))) {
       return { used: true, reason: 'corporate_domain', source: 'featured_jobs' };
     }
-    if (normEmail && jobEmail && normEmail === jobEmail) {
+    if (candidates.some((e) => jobEmails.includes(e))) {
       return { used: true, reason: 'email', source: 'featured_jobs' };
     }
   }
@@ -232,7 +242,9 @@ export async function checkFreePlanUsage({ ruc, companyEmail }) {
     try {
       const checks = [];
       if (ruc) checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_ruc:${ruc}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
-      if (corpDomain) checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_domain:${corpDomain}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+      for (const dom of candidateDomains) {
+        checks.push(fetch(`${kv.url}/get/${encodeURIComponent(`vakania_free_domain:${dom}`)}`, { headers: { Authorization: `Bearer ${kv.token}` } }));
+      }
       const results = await Promise.all(checks);
       for (const r of results) {
         if (!r.ok) continue;
@@ -250,7 +262,9 @@ export async function checkFreePlanUsage({ ruc, companyEmail }) {
     try {
       const filters = [];
       if (ruc) filters.push(`ruc.eq.${encodeURIComponent(ruc)}`);
-      if (corpDomain) filters.push(`company_email.ilike.%40${encodeURIComponent(corpDomain)}`);
+      for (const dom of candidateDomains) {
+        filters.push(`company_email.ilike.%40${encodeURIComponent(dom)}`);
+      }
       if (filters.length > 0) {
         const res = await fetch(
           `${sb.url}/rest/v1/direct_publications?plan=eq.free&or=(${filters.join(',')})&select=id&limit=1`,
@@ -274,6 +288,70 @@ export async function checkFreePlanUsage({ ruc, companyEmail }) {
   }
 
   return { used: false, reason: null, source: null };
+}
+
+/**
+ * Construye enlaces mailto prellenados para aprobar (con enlace directo y fechas) o reportar error de pago.
+ */
+export function buildAdminStatusMailtos({
+  toEmail,
+  referenceCode,
+  jobId = '',
+  companyName = '',
+  title = '',
+  planLabel = '',
+  startDate = '',
+  endDate = '',
+  applicationChannel = '',
+  amountPen = 0,
+  resumeUrl = ''
+}) {
+  if (!toEmail) return { approveMailto: '', paymentErrorMailto: '' };
+  const safeUrl = jobId ? `https://vakania.com/?id=${encodeURIComponent(jobId)}` : 'https://vakania.com/';
+  const cleanAppDisplay = String(applicationChannel || '').replace(/^mailto:/i, '').split('?')[0] || toEmail;
+
+  const approveSubject = `Pago aprobado y vacante publicada en Vakania (${referenceCode}) — ${title || 'Tu aviso'}`;
+  const approveBody = [
+    `Hola${companyName ? ` equipo de ${companyName}` : ''}:`,
+    '',
+    'Confirmamos que tu pago fue aprobado y tu vacante ya está publicada en Vakania.',
+    '',
+    'DETALLE DEL PLAN CONTRATADO:',
+    `- Código de referencia: ${referenceCode}`,
+    `- Cargo publicado: ${title || '-'}`,
+    `- Plan: ${planLabel || '-'}${amountPen ? ` (S/${amountPen} PEN)` : ''}`,
+    startDate ? `- Fecha de inicio: ${startDate}` : null,
+    endDate ? `- Fecha de fin / cierre: ${endDate}` : null,
+    `- Enlace directo a tu vacante: ${safeUrl}`,
+    '',
+    '¿CÓMO FUNCIONA AHORA?',
+    `Los postulantes enviarán su CV directamente al correo o enlace que registraste: ${cleanAppDisplay}. Nosotros no retenemos currículums ni cobramos comisiones.`,
+    '',
+    'Gracias por confiar en Vakania · Bolsa de Empleos en Perú',
+    'https://vakania.com/ | contacto@vakania.com'
+  ].filter((l) => l !== null).join('\n');
+
+  const errorSubject = `Error en verificación de pago Yape (${referenceCode}) — Vakania`;
+  const errorBody = [
+    `Hola${companyName ? ` equipo de ${companyName}` : ''}:`,
+    '',
+    `Revisamos la constancia enviada para "${title || '-'}" (código ${referenceCode}${amountPen ? `, S/${amountPen} PEN` : ''}), pero no pudimos confirmar el ingreso en nuestra cuenta Yape.`,
+    '',
+    'Por favor verifica:',
+    `1. Que la transferencia de S/${amountPen || 0} PEN se haya concretado al titular Michel E. Rodriguez V.`,
+    '2. Que la captura adjunta muestre de forma clara monto, fecha y número de operación.',
+    '',
+    resumeUrl
+      ? `Vuelve a subir tu comprobante correcto desde este enlace directo:\n${resumeUrl}`
+      : 'Responde este correo adjuntando el comprobante correcto para poder activar tu aviso.',
+    '',
+    'Equipo Vakania · contacto@vakania.com'
+  ].join('\n');
+
+  return {
+    approveMailto: `mailto:${toEmail}?subject=${encodeURIComponent(approveSubject)}&body=${encodeURIComponent(approveBody)}`,
+    paymentErrorMailto: `mailto:${toEmail}?subject=${encodeURIComponent(errorSubject)}&body=${encodeURIComponent(errorBody)}`
+  };
 }
 
 export async function persistDirectPublication(record) {

@@ -662,6 +662,32 @@
   transform: translateY(-1px);
   box-shadow: var(--shadow-soft);
 }
+.job-card.is-direct {
+  border: 1px solid #88cebe;
+  border-left: 4px solid #0b6b5c;
+  background: linear-gradient(180deg, #f3fbf8 0%, #ffffff 62%);
+  box-shadow: 0 7px 18px rgba(11, 107, 92, .08);
+}
+.job-card.is-direct:hover {
+  border-color: #0b6b5c;
+  box-shadow: 0 10px 24px rgba(11, 107, 92, .13);
+}
+.job-card.is-priority {
+  border: 1.5px solid #93b4f5;
+  border-left: 4px solid #1557d1;
+  background: linear-gradient(180deg, #eef5ff 0%, #ffffff 62%);
+  box-shadow: 0 9px 24px rgba(21, 87, 209, .11);
+}
+.job-card.is-featured {
+  border: 2px solid #d97706;
+  border-left: 5px solid #b45309;
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 58%);
+  box-shadow: 0 12px 28px rgba(217, 119, 6, .15);
+}
+.job-card.is-featured:hover {
+  border-color: #b45309;
+  box-shadow: 0 14px 32px rgba(217, 119, 6, .20);
+}
 .job-card.selected {
   border: 2px solid var(--blue);
   box-shadow: 0 8px 22px rgba(21, 87, 209, .12);
@@ -702,8 +728,9 @@
   max-width: 100%;
 }
 .tag.verified { color: var(--teal); background: var(--teal-soft); }
-.tag.featured { color: var(--amber); background: var(--amber-soft); }
-.tag.priority { color: var(--blue); background: var(--blue-soft); }
+.tag.direct-vakania { color: #ffffff; background: #0b6b5c; }
+.tag.featured { color: #ffffff; background: #b45309; }
+.tag.priority { color: #ffffff; background: #1557d1; }
 .save-job-button {
   position: absolute;
   top: 10px;
@@ -746,6 +773,24 @@
   color: #52617c;
   font-size: 12px;
   font-weight: 650;
+}
+.job-company.is-direct-company {
+  color: #0b4f44;
+  font-weight: 750;
+  font-size: 12.5px;
+}
+.job-company.is-direct-company .company-dot {
+  width: 8px;
+  height: 8px;
+  background: #0b6b5c;
+  box-shadow: 0 0 0 3px rgba(11, 107, 92, .14);
+}
+.job-company.is-featured-company {
+  color: #92400e;
+}
+.job-company.is-featured-company .company-dot {
+  background: #d97706;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, .18);
 }
 .company-dot {
   width: 7px;
