@@ -715,10 +715,11 @@ export default function App() {
   const [jobDetailLoading, setJobDetailLoading] = useState(false);
 
   // Aplicación directa con CV (vacantes destacadas directas)
-  const [applyForm, setApplyForm] = useState({ name: '', phone: '', email: '', message: '', file: null });
+  const [applyForm, setApplyForm] = useState({ name: '', phone: '', email: '', message: '', file: null, alertsOptIn: true });
   const [isApplying, setIsApplying] = useState(false);
   const [applySuccess, setApplySuccess] = useState(false);
   const [applyError, setApplyError] = useState('');
+  const [applyResultMeta, setApplyResultMeta] = useState(null);
 
   const [appliedJobs, setAppliedJobs] = useState(() => {
     try {
@@ -1132,7 +1133,8 @@ export default function App() {
     setShowMobileDetail(true);
     setApplySuccess(false);
     setApplyError('');
-    setApplyForm({ name: '', phone: '', email: '', message: '', file: null });
+    setApplyResultMeta(null);
+    setApplyForm({ name: '', phone: '', email: '', message: '', file: null, alertsOptIn: true });
     if (detailPanelRef.current) {
       detailPanelRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -1851,23 +1853,35 @@ export default function App() {
 
       try {
         const base64File = await toBase64(applyForm.file);
+        const applicantCleanEmail = applyForm.email.trim();
         const apiRes = await fetch('/api/send-cv', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
             name: applyForm.name.trim(),
             phone: applyForm.phone.trim(),
-            email: applyForm.email.trim(),
+            email: applicantCleanEmail,
             message: applyForm.message.trim(),
+            jobId: selectedJob.id,
             jobTitle: selectedJob.title,
             company: selectedJob.company,
+            sector: selectedJob.sector || selectedJob.category || '',
+            location: selectedJob.location || '',
+            modality: selectedJob.contract_type || selectedJob.modality || '',
+            alertsOptIn: Boolean(applyForm.alertsOptIn),
             targetEmail: targetEmail || ADMIN_EMAIL,
             fileName: applyForm.file?.name,
             fileBase64: base64File
           })
         });
         if (apiRes.ok) {
+          const data = await apiRes.json().catch(() => ({}));
           recordSubmission();
+          setApplyResultMeta({
+            email: applicantCleanEmail,
+            confirmationSent: Boolean(data?.confirmationSent),
+            candidateSaved: Boolean(data?.candidateSaved)
+          });
           setApplySuccess(true);
           setIsApplying(false);
           return;
@@ -2065,7 +2079,15 @@ export default function App() {
               <div className="text-center py-2 space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-[#0b6b5c] mx-auto" />
                 <p className="text-sm font-bold text-[#12213f] mb-0">¡Postulación enviada con éxito!</p>
-                <p className="text-xs text-[#60708c]">Tu CV fue remitido directamente a {selectedJob.company}.</p>
+                <p className="text-xs text-[#60708c]">
+                  Tu CV fue remitido directamente a <strong>{selectedJob.company}</strong>.
+                  {applyResultMeta?.confirmationSent && applyResultMeta?.email
+                    ? <> Enviamos una confirmación de entrega a <strong>{applyResultMeta.email}</strong>.</>
+                    : null}
+                  {applyResultMeta?.candidateSaved
+                    ? ' Guardamos tu preferencia para avisarte cuando haya vacantes recientes afines.'
+                    : null}
+                </p>
               </div>
             ) : (
               <form onSubmit={handleApplySubmit} className="space-y-2.5">
@@ -2125,6 +2147,17 @@ export default function App() {
                     <span>{applyForm.file ? applyForm.file.name : 'Adjuntar CV (.pdf, .docx, máx. 3 MB) *'}</span>
                   </div>
                 </div>
+                <label className="flex items-start gap-2 text-[11px] text-[#354766] cursor-pointer select-none pt-0.5 leading-snug">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(applyForm.alertsOptIn)}
+                    onChange={(e) => setApplyForm({ ...applyForm, alertsOptIn: e.target.checked })}
+                    className="mt-0.5 rounded border-[#b6c5da] text-[#0b6b5c] focus:ring-[#0b6b5c]"
+                  />
+                  <span>
+                    Avísame por correo cuando salgan vacantes recientes afines ({selectedJob.sector || 'mismo sector'} · {selectedJob.location || 'Perú'}). Nunca guardamos tu archivo CV.
+                  </span>
+                </label>
                 <button
                   type="submit"
                   disabled={isApplying}
@@ -4353,7 +4386,10 @@ export default function App() {
             {legalModal === 'privacy' ? (
               <div className="space-y-3 text-xs sm:text-sm text-[#60708c] leading-relaxed">
                 <p>
-                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Vakania no solicita registro ni comercializa datos personales de postulantes.
+                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Vakania no exige registro obligatorio ni comercializa datos personales de postulantes.
+                </p>
+                <p>
+                  Si postulas con tu CV a una vacante directa, te enviamos una confirmación de entrega y —únicamente si mantienes marcada la casilla de alertas— guardamos tu correo electrónico y el sector o ciudad de tu interés para avisarte de vacantes recientes afines (nunca almacenamos archivos CV). Puedes solicitar la baja o eliminación en cualquier momento escribiendo a <strong>{ADMIN_EMAIL}</strong>.
                 </p>
                 <p>
                   Las preferencias locales (vacantes guardadas e historial de postulación) se almacenan únicamente en tu navegador mediante <code>localStorage</code>. Para consultas escribe a <strong>{ADMIN_EMAIL}</strong>.
