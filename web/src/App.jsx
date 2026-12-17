@@ -232,6 +232,28 @@ const PUBLISH_PLANS = [
     howItWorks: 'La prioridad aplica en tu categoría y ciudad elegidas durante las primeras 48 horas.'
   },
   {
+    id: 'recruiter',
+    name: 'Pack reclutador',
+    price: 'S/12',
+    duration: '3 vacantes',
+    summary: '15 días por vacante · S/4 c/u',
+    buttonLabel: 'Elegir Pack',
+    featured: false,
+    slots: 3,
+    highlights: [
+      '3 vacantes independientes (S/4 c/u)',
+      '15 días c/u en listado normal',
+      'Ahorras S/3 vs 3 Básicas'
+    ],
+    benefits: [
+      'Incluye 3 publicaciones completas (cada una dura 15 días en listado normal).',
+      'Pagas S/12 una sola vez (S/4 por vacante · ahorras 20 % frente a 3 Básicas de S/5).',
+      'Puedes publicar distintos cargos en diferentes ciudades o sectores.',
+      'Revisión editorial < 24 h y enlace oficial en cada una de las 3 vacantes.'
+    ],
+    howItWorks: 'Llena aquí tu 1.ª vacante para generar tu código VK-...; luego registra tus otras 2 vacantes desde esa misma pantalla sin volver a pagar.'
+  },
+  {
     id: 'featured',
     name: 'Destacada',
     price: 'S/20',
@@ -252,28 +274,6 @@ const PUBLISH_PLANS = [
       'Revisión editorial < 24 h y enlace directo de postulación.'
     ],
     howItWorks: 'Ideal para cierres urgentes: obtienes 7 días destacados y métricas de clics.'
-  },
-  {
-    id: 'recruiter',
-    name: 'Pack reclutador',
-    price: 'S/25',
-    duration: '3 vacantes',
-    summary: '15 días por vacante',
-    buttonLabel: 'Elegir Pack',
-    featured: false,
-    slots: 3,
-    highlights: [
-      '3 vacantes independientes',
-      '15 días c/u en listado normal',
-      'Pago único de S/25 por el pack'
-    ],
-    benefits: [
-      'Incluye 3 publicaciones completas (cada una dura 15 días en listado normal).',
-      'Pagas S/25 una sola vez por los 3 cupos (sin posición prioritaria).',
-      'Puedes publicar distintos cargos en diferentes ciudades o sectores.',
-      'Revisión editorial < 24 h y enlace oficial en cada una de las 3 vacantes.'
-    ],
-    howItWorks: 'Llena aquí tu 1.ª vacante para generar tu código VK-...; luego registra tus otras 2 vacantes desde esa misma pantalla sin volver a pagar.'
   }
 ];
 
@@ -3553,7 +3553,7 @@ export default function App() {
                     status: 'pending_payment',
                     packReferenceCode: packRef,
                     referenceCode: packRef,
-                    amountPen: pubResult?.amountPen || 25,
+                    amountPen: pubResult?.amountPen || 12,
                     plan: pubResult?.plan || { id: 'recruiter', label: 'Pack reclutador', slots: 3 }
                   },
                   {
@@ -3886,7 +3886,7 @@ export default function App() {
                                 Cupos de tu Pack Reclutador ({packTitles.length} de {packTotalSlots} usadas)
                               </strong>
                               <span className="text-[11px] font-bold text-[#0b6b5c]">
-                                Pago único de S/25 por 3 vacantes × 15 días
+                                Pago único de S/12 por 3 vacantes × 15 días (S/4 c/u)
                               </span>
                             </div>
                             <ul className="space-y-1.5 m-0 p-0 list-none">
@@ -4009,7 +4009,7 @@ export default function App() {
                               )
                             ) : (
                               <p className="font-bold text-[#0b6b5c] text-center m-0 pt-1">
-                                ¡Completaste las 3 vacantes de tu Pack Reclutador! Todas pasan a activación tras validar el abono de S/25.
+                                ¡Completaste las 3 vacantes de tu Pack Reclutador! Todas pasan a activación tras validar el abono de S/12.
                               </p>
                             )}
                           </div>
@@ -4365,7 +4365,7 @@ export default function App() {
                             {planType === 'free'
                               ? 'Plan gratis (1 vez por RUC/dominio corporativo): entra en revisión editorial.'
                               : planType === 'recruiter'
-                                ? 'Pack reclutador (S/25 · 3 vacantes): envía aquí tu 1.ª vacante para generar tu código y luego carga las otras 2 sin pagar extra.'
+                                ? 'Pack reclutador (S/12 · 3 vacantes a S/4 c/u): envía aquí tu 1.ª vacante para generar tu código y luego carga las otras 2 sin pagar extra.'
                                 : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
                           </small>
                           <button
@@ -4661,7 +4661,7 @@ export default function App() {
                   </p>
                 </div>
                 <p>
-                  <strong>3. Reglas para empresas y publicaciones directas:</strong> Las empresas y reclutadores son responsables de la veracidad, vigencia y legalidad de sus ofertas (prohibiéndose anuncios discriminatorios conforme a la <strong>Ley N.º 26772</strong> o que soliciten cobros a postulantes). El plan <em>Primera publicación gratis</em> aplica una sola vez por empresa, RUC, dominio corporativo, correo o dispositivo, validado mediante controles antifraude de dispositivo, IP y revisión editorial. Para proteger a los candidatos y canalizar postulaciones seguras a través de Vakania, el sistema enmascara automáticamente correos electrónicos y teléfonos incluidos en la descripción o requisitos de un aviso. Los planes pagos (Básica S/5, Prioritaria S/10, Destacada S/20 y Pack Reclutador S/25) se activan tras verificar el abono y aprobar la revisión editorial, y no son reembolsables una vez activados, salvo falla técnica atribuible a Vakania.
+                  <strong>3. Reglas para empresas y publicaciones directas:</strong> Las empresas y reclutadores son responsables de la veracidad, vigencia y legalidad de sus ofertas (prohibiéndose anuncios discriminatorios conforme a la <strong>Ley N.º 26772</strong> o que soliciten cobros a postulantes). El plan <em>Primera publicación gratis</em> aplica una sola vez por empresa, RUC, dominio corporativo, correo o dispositivo, validado mediante controles antifraude de dispositivo, IP y revisión editorial. Para proteger a los candidatos y canalizar postulaciones seguras a través de Vakania, el sistema enmascara automáticamente correos electrónicos y teléfonos incluidos en la descripción o requisitos de un aviso. Los planes pagos (Básica S/5, Prioritaria S/10, Pack Reclutador S/12 y Destacada S/20) se activan tras verificar el abono y aprobar la revisión editorial, y no son reembolsables una vez activados, salvo falla técnica atribuible a Vakania.
                 </p>
                 <p>
                   <strong>4. Ofertas de fuentes externas:</strong> Las vacantes importadas de portales o entidades externas conservan su texto, salario y fuente original visibles y redirigen a la web oficial del empleador o entidad convocante (MTPE, SERVIR, empresas privadas), única responsable de cada proceso de selección y contratación.

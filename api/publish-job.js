@@ -188,7 +188,7 @@ export default async function handler(req, res) {
                   </a>
                 </div>
                 <p style="font-size: 12px; color: #4f5f79;">
-                  También puedes elegir dentro del enlace: <strong>Prioritaria (S/10 · 48h arriba)</strong>, <strong>Destacada (S/20 · 7 días arriba + reporte de clics)</strong> o <strong>Pack Reclutador (S/25 · 3 vacantes)</strong>.
+                  También puedes elegir dentro del enlace: <strong>Prioritaria (S/10 · 48h arriba)</strong>, <strong>Pack Reclutador (S/12 · 3 vacantes a S/4 c/u)</strong> o <strong>Destacada (S/20 · 7 días arriba + reporte de clics)</strong>.
                 </p>
                 <p style="font-size: 12px; color: #60708c;">Consultas: <a href="mailto:contacto@vakania.com">contacto@vakania.com</a></p>
               </div>
@@ -369,7 +369,7 @@ export default async function handler(req, res) {
     ].join(' · ');
 
     const planSummaryHeader = isPackFollowup
-      ? `Vacante ${effectivePackSlot}/3 de Pack Reclutador ${rawPackRef} (pago único S/25 asociado) · Estado: ${nextStatus}`
+      ? `Vacante ${effectivePackSlot}/3 de Pack Reclutador ${rawPackRef} (pago único S/12 asociado) · Estado: ${nextStatus}`
       : planConfig.id === 'recruiter'
         ? `Plan: ${planConfig.label} 1/3 (S/${effectivePricePen}) · Estado: ${nextStatus}`
         : `Plan: ${planConfig.label} (S/${effectivePricePen}) · Estado: ${nextStatus}`;

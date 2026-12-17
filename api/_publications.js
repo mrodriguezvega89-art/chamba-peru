@@ -66,13 +66,13 @@ export const PLAN_CATALOG = {
   recruiter: {
     id: 'recruiter',
     label: 'Pack reclutador',
-    pricePen: 25,
+    pricePen: 12,
     durationDays: 15,
     priorityHours: 0,
     slots: 3,
     isFeatured: false,
     badgeLabel: null,
-    scopeNote: 'Incluye 3 vacantes · 15 días cada una en listado normal'
+    scopeNote: 'Incluye 3 vacantes × 15 días en listado normal (S/4 c/u · ahorras S/3)'
   }
 };
 
