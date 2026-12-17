@@ -999,6 +999,28 @@ export default function App() {
     setShowContactModal(true);
   };
 
+  const renderLegalConsentNotice = (actionText = 'Al enviar tu correo', extraClass = '') => (
+    <p className={`text-[11px] leading-snug text-[#60708c] ${extraClass}`}>
+      {actionText}, aceptas los{' '}
+      <button
+        type="button"
+        onClick={() => setLegalModal('terms')}
+        className="font-semibold text-[#0b6b5c] underline hover:text-[#08574b] focus:outline-none focus:ring-2 focus:ring-[#0b6b5c]/40 rounded"
+      >
+        Términos y Condiciones
+      </button>{' '}
+      y la{' '}
+      <button
+        type="button"
+        onClick={() => setLegalModal('privacy')}
+        className="font-semibold text-[#0b6b5c] underline hover:text-[#08574b] focus:outline-none focus:ring-2 focus:ring-[#0b6b5c]/40 rounded"
+      >
+        Política de Privacidad
+      </button>
+      , y autorizas a Vakania a contactarte por correo conforme a la Ley N.º 29733.
+    </p>
+  );
+
   const savePendingPaymentState = (resultData, formDataSnapshot) => {
     if (!resultData || resultData.status !== 'pending_payment') return;
     const slotsTotal = resultData.plan?.slots || (resultData.plan?.id === 'recruiter' ? 3 : 1);
@@ -1993,6 +2015,7 @@ export default function App() {
             location: selectedJob.location || '',
             modality: selectedJob.contract_type || selectedJob.modality || '',
             alertsOptIn: Boolean(applyForm.alertsOptIn),
+            legalConsentAccepted: true,
             targetEmail: targetEmail || ADMIN_EMAIL,
             fileName: applyForm.file?.name,
             fileBase64: base64File
@@ -2283,6 +2306,7 @@ export default function App() {
                     Avísame por correo cuando salgan vacantes recientes afines ({selectedJob.sector || 'mismo sector'} · {selectedJob.location || 'Perú'}). Nunca guardamos tu archivo CV.
                   </span>
                 </label>
+                {renderLegalConsentNotice('Al enviar tu postulación y correo', 'pt-0.5')}
                 <button
                   type="submit"
                   disabled={isApplying}
@@ -3075,8 +3099,8 @@ export default function App() {
         <div className="vk-container footer-bottom">
           <span>© 2026 Vakania. Hecho en Perú.</span>
           <span>
-            <button type="button" onClick={() => setLegalModal('privacy')}>Privacidad</button>
-            <button type="button" onClick={() => setLegalModal('terms')}>Términos de uso</button>
+            <button type="button" onClick={() => setLegalModal('privacy')}>Política de Privacidad</button>
+            <button type="button" onClick={() => setLegalModal('terms')}>Términos y Condiciones</button>
           </span>
         </div>
       </footer>
@@ -3343,6 +3367,7 @@ export default function App() {
             requirements: trimmedReq,
             closingDate: effectiveClosingDate,
             plan: planType,
+            legalConsentAccepted: true,
             clientMeta: getClientMeta()
           };
 
@@ -3492,6 +3517,7 @@ export default function App() {
                 plan: 'recruiter',
                 packReferenceCode: packRef,
                 packSlot: slotNum,
+                legalConsentAccepted: true,
                 clientMeta: getClientMeta()
               })
             });
@@ -4329,6 +4355,8 @@ export default function App() {
                           </button>
                         </div>
 
+                        {renderLegalConsentNotice('Al enviar esta publicación y proporcionar tus correos', 'pt-0.5')}
+
                         {renderSubmitErrorAlert()}
                       </>
                     );
@@ -4364,6 +4392,7 @@ export default function App() {
                 phone: contactForm.phone.trim(),
                 topic: contactForm.topic,
                 message: cMsg,
+                legalConsentAccepted: true,
                 clientMeta: getClientMeta()
               })
             });
@@ -4497,6 +4526,7 @@ export default function App() {
                     onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-[#dce4ef] resize-none"
                   />
+                  {renderLegalConsentNotice('Al enviar este mensaje con tu correo')}
                   <button
                     type="submit"
                     disabled={contactSubmitting}
@@ -4512,44 +4542,117 @@ export default function App() {
         );
       })()}
 
-      {/* 11. Modal Legal (Privacidad y Términos) */}
+      {/* 11. Modal Legal (Privacidad y Términos y Condiciones) */}
       {legalModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0a162a]/60 backdrop-blur-sm">
-          <div className="bg-white rounded-[20px] max-w-xl w-full p-6 shadow-2xl border border-[#dce4ef] relative space-y-4 max-h-[85vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-[#0a162a]/65 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="legal-modal-title"
+        >
+          <div className="bg-white rounded-[20px] max-w-2xl w-full p-5 sm:p-7 shadow-2xl border border-[#dce4ef] relative space-y-4 max-h-[88vh] overflow-y-auto">
             <button
               type="button"
               onClick={() => setLegalModal(null)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center"
-              aria-label="Cerrar"
+              className="absolute top-4 right-4 w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#f2f5f8] text-[#62718a] hover:text-[#12213f] flex items-center justify-center"
+              aria-label="Cerrar modal legal"
             >
               <X className="w-4 h-4" />
             </button>
-            <h3 className="text-lg font-extrabold text-[#12213f]">
-              {legalModal === 'privacy' ? 'Política de Privacidad y Protección de Datos' : 'Términos de Uso de Vakania'}
-            </h3>
+
+            <div className="pr-12 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('terms')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                    legalModal === 'terms'
+                      ? 'bg-[#102a4c] text-white'
+                      : 'bg-[#f2f5f8] text-[#4b5c78] hover:bg-[#e5ecf4]'
+                  }`}
+                >
+                  Términos y Condiciones
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('privacy')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                    legalModal === 'privacy'
+                      ? 'bg-[#102a4c] text-white'
+                      : 'bg-[#f2f5f8] text-[#4b5c78] hover:bg-[#e5ecf4]'
+                  }`}
+                >
+                  Política de Privacidad (Ley N.º 29733)
+                </button>
+              </div>
+              <h3 id="legal-modal-title" className="text-lg sm:text-xl font-extrabold text-[#102a4c]">
+                {legalModal === 'privacy'
+                  ? 'Política de Privacidad y Protección de Datos Personales'
+                  : 'Términos y Condiciones de Uso de Vakania'}
+              </h3>
+              <p className="text-[11px] font-semibold text-[#60708c]">
+                Última actualización: 17 de diciembre de 2026 · Lima, Perú · Canal oficial: <strong>{ADMIN_EMAIL}</strong>
+              </p>
+            </div>
+
             {legalModal === 'privacy' ? (
-              <div className="space-y-3 text-xs sm:text-sm text-[#60708c] leading-relaxed">
+              <div className="space-y-3 text-xs sm:text-[13px] text-[#42526e] leading-relaxed">
                 <p>
-                  En cumplimiento de la <strong>Ley N° 29733 (Ley de Protección de Datos Personales del Perú)</strong>, Vakania no exige registro obligatorio ni comercializa datos personales de postulantes.
+                  <strong>1. Marco legal y responsable del banco de datos:</strong> En estricto cumplimiento de la{' '}
+                  <strong>Ley N.º 29733 (Ley de Protección de Datos Personales del Perú)</strong>, su Reglamento aprobado por{' '}
+                  <strong>D.S. N.º 003-2013-JUS</strong> y sus modificatorias vigentes (incluido el{' '}
+                  <strong>D.S. N.º 016-2024-JUS</strong>), Vakania (operado desde Lima, Perú · contacto oficial{' '}
+                  <strong>{ADMIN_EMAIL}</strong>) garantiza el tratamiento lícito, proporcional y seguro de los datos ingresados en{' '}
+                  <code>https://vakania.com</code>.
                 </p>
                 <p>
-                  Si postulas con tu CV a una vacante directa, te enviamos una confirmación de entrega y —únicamente si mantienes marcada la casilla de alertas— guardamos tu correo electrónico y el sector o ciudad de tu interés para avisarte de vacantes recientes afines (nunca almacenamos archivos CV). Puedes solicitar la baja o eliminación en cualquier momento escribiendo a <strong>{ADMIN_EMAIL}</strong>.
+                  <strong>2. Autorización de contacto electrónico al ingresar tu correo:</strong> Toda persona natural o representante de empresa/reclutador que ingrese y envíe su correo electrónico en cualquiera de los formularios de Vakania (publicación de vacantes, postulación directa con CV, formulario de contacto o verificación de pago) otorga su{' '}
+                  <strong>consentimiento libre, previo, expreso, inequívoco e informado</strong> para que Vakania almacene dicha dirección electrónica y pueda contactarlo por correo para: (i) confirmar solicitudes, validar abonos, remitir enlaces de gestión/aprobación o entregar postulaciones; (ii) realizar seguimiento de publicaciones o borradores; y (iii) enviar vacantes recientes afines, novedades de la plataforma, recordatorios o información sobre planes de Vakania.
                 </p>
                 <p>
-                  Las preferencias locales (vacantes guardadas e historial de postulación) se almacenan únicamente en tu navegador mediante <code>localStorage</code>. Para consultas escribe a <strong>{ADMIN_EMAIL}</strong>.
+                  <strong>3. No comercialización de datos ni retención de CVs:</strong> Vakania no exige registro obligatorio ni vende, alquila o cede listas de correos a terceros ajenos al proceso. Cuando postulas con tu CV a una vacante directa, el documento se reenvía al correo oficial del empleador y{' '}
+                  <strong>Vakania nunca almacena archivos CV en sus servidores</strong>; únicamente conserva tu correo y preferencias laborales cuando corresponda emitir confirmaciones o alertas autorizadas.
+                </p>
+                <p>
+                  <strong>4. Encargados tecnológicos y navegador:</strong> Para el envío confiable de correos transaccionales y el alojamiento seguro de la web se emplean proveedores especializados (Vercel, Brevo/SMTP, Upstash y Supabase) sujetos a medidas de confidencialidad y seguridad técnica. Las vacantes guardadas y el historial local en tu dispositivo se conservan únicamente mediante <code>localStorage</code>.
+                </p>
+                <p>
+                  <strong>5. Derechos ARCO y revocación gratuita del consentimiento:</strong> Puedes ejercer gratuitamente en cualquier momento tus derechos de{' '}
+                  <strong>Acceso, Rectificación, Cancelación y Oposición (ARCO)</strong>, así como{' '}
+                  <strong>revocar tu autorización de contacto</strong> y darte de baja de futuros mensajes, escribiendo a{' '}
+                  <strong>{ADMIN_EMAIL}</strong> con el asunto <em>&quot;Derechos ARCO&quot;</em> o <em>&quot;Dar de baja&quot;</em>. La baja de alertas o comunicaciones se procesa de manera inmediata/dentro de los plazos previstos por la Ley N.º 29733 (hasta 5 días hábiles para revocación y 10–20 días hábiles para solicitudes ARCO). Si consideras que tu derecho no fue atendido, puedes acudir ante la Autoridad Nacional de Protección de Datos Personales del Ministerio de Justicia y Derechos Humanos.
                 </p>
               </div>
             ) : (
-              <div className="space-y-3 text-xs sm:text-sm text-[#60708c] leading-relaxed">
+              <div className="space-y-3 text-xs sm:text-[13px] text-[#42526e] leading-relaxed">
                 <p>
-                  <strong>Vakania</strong> es un buscador independiente y gratuito para postulantes. Nunca cobramos por postular a ninguna vacante.
+                  <strong>1. Naturaleza del servicio:</strong> <strong>Vakania</strong> (<code>https://vakania.com</code>) es una bolsa de búsqueda de empleos en los 25 departamentos del Perú que reúne vacantes publicadas directamente por empresas y convocatorias obtenidas de fuentes externas públicas o privadas. El acceso y postulación para candidatos es <strong>100 % gratuito</strong>; ningún proceso legítimo en Vakania exige pagos por postular o por entrevistas.
+                </p>
+                <div className="p-3 rounded-xl bg-[#f4f8fc] border border-[#dce4ef] text-[#102a4c]">
+                  <p className="m-0">
+                    <strong>2. Autorización expresa para ser contactado por correo electrónico (Todo ingreso de correo):</strong> Toda persona o representante de empresa/reclutador que ingrese, registre o envíe su dirección de correo electrónico en cualquier formulario o canal habilitado de Vakania declara ser su titular o contar con facultades suficientes, acepta íntegramente estos Términos y Condiciones y la Política de Privacidad, y otorga su{' '}
+                    <strong>consentimiento libre, previo, expreso, inequívoco e informado</strong> (conforme a la{' '}
+                    <strong>Ley N.º 29733</strong> y el artículo 58.1 literal e del Código de Protección y Defensa del Consumidor —{' '}
+                    <strong>Ley N.º 29571</strong>) para recibir comunicaciones electrónicas enviadas por Vakania desde{' '}
+                    <strong>{ADMIN_EMAIL}</strong> relacionadas con confirmaciones, validación o seguimiento de solicitudes, alertas de empleo afines, novedades, mejoras e información comercial de la plataforma, manteniendo en todo momento su derecho a revocar dicho consentimiento sin costo alguno.
+                  </p>
+                </div>
+                <p>
+                  <strong>3. Reglas para empresas y publicaciones directas:</strong> Las empresas y reclutadores son responsables de la veracidad, vigencia y legalidad de sus ofertas (prohibiéndose anuncios discriminatorios conforme a la <strong>Ley N.º 26772</strong> o que soliciten cobros a postulantes). El plan <em>Primera publicación gratis</em> aplica una sola vez por empresa/RUC o dominio corporativo. Para proteger a los candidatos y canalizar postulaciones seguras a través de Vakania, el sistema enmascara automáticamente correos electrónicos y teléfonos incluidos en la descripción o requisitos de un aviso. Los planes pagos (Básica S/5, Prioritaria S/10, Destacada S/20 y Pack Reclutador S/25) se activan tras verificar el abono y aprobar la revisión editorial, y no son reembolsables una vez activados, salvo falla técnica atribuible a Vakania.
                 </p>
                 <p>
-                  Las ofertas externas enlazan directamente al portal oficial del empleador o entidad convocante (MTPE, SERVIR, empresas privadas), responsables de cada proceso de selección.
+                  <strong>4. Ofertas de fuentes externas:</strong> Las vacantes importadas de portales o entidades externas conservan su texto, salario y fuente original visibles y redirigen a la web oficial del empleador o entidad convocante (MTPE, SERVIR, empresas privadas), única responsable de cada proceso de selección y contratación.
+                </p>
+                <p>
+                  <strong>5. Propiedad intelectual, bajas y legislación aplicable:</strong> El diseño, marca y código de Vakania están protegidos por la normativa peruana vigente. Estos Términos y Condiciones se rigen por las leyes de la <strong>República del Perú</strong> y cualquier controversia se somete a los jueces y tribunales competentes de Lima, Perú. Para revocar autorizaciones, ejercer derechos ARCO o realizar consultas legales, escribe a <strong>{ADMIN_EMAIL}</strong>.
                 </p>
               </div>
             )}
-            <div className="text-right">
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e8edf4]">
+              <span className="text-[11px] text-[#60708c]">
+                Consultas legales o bajas de correo: <strong>{ADMIN_EMAIL}</strong>
+              </span>
               <button
                 type="button"
                 onClick={() => setLegalModal(null)}

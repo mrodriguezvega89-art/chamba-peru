@@ -271,6 +271,8 @@ export default async function handler(req, res) {
       isFeatured: planConfig.id === 'featured',
       isVerified: false, // Pago nunca equivale a verificada automáticamente
       clicksToApply: 0,
+      legalConsentAccepted: body.legalConsentAccepted !== false,
+      legalConsentAt: createdAt,
 
       createdAt,
       updatedAt: createdAt
@@ -359,6 +361,7 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Canal de postulación (donde llegan CVs):</strong> ${escapeHtml(cleanApplicationUrl)}</p>
             <p style="margin: 4px 0;"><strong>Correo para CVs:</strong> ${escapeHtml(cleanEmail || '-')} · <strong>Correo comunicaciones:</strong> ${escapeHtml(cleanCommEmail || cleanEmail || '-')}</p>
             <p style="margin: 4px 0;"><strong>Contacto responsable:</strong> ${escapeHtml(cleanContactName)} · ${escapeHtml(cleanPhone || '-')}</p>
+            <p style="margin: 4px 0;"><strong>Autorización de contacto (Términos y Ley N.º 29733):</strong> ${directRecord.legalConsentAccepted ? 'Aceptada al enviar' : 'Implícita'}</p>
             <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · cupo ${effectivePackSlot}/${planConfig.slots} · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${effectivePricePen}${isPackFollowup ? ` (Cubierto por Pack ${escapeHtml(rawPackRef)})` : ''}</p>
             ${contactInfoRedacted ? '<p style="margin: 6px 0 0; color: #b45309; font-weight: 700;">⚠️ Se ocultaron automáticamente correos o teléfonos con asteriscos en la descripción/requisitos para canalizar CVs por Vakania.</p>' : ''}
           </div>

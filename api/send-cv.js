@@ -101,7 +101,7 @@ function buildApplicantConfirmEmail({
         </div>
         <p style="font-size:12px;color:#60708c;">
           La evaluación y el contacto posterior dependen directamente de ${escapeHtml(company || 'la empresa')}. Recuerda: ninguna oferta legítima en Vakania cobra por postular ni por entrevistas.<br/>
-          Consultas: <a href="mailto:${escapeHtml(supportEmail)}">${escapeHtml(supportEmail)}</a>
+          Conforme a nuestros Términos y Condiciones y la Ley N.º 29733, autorizaste a Vakania a contactarte por correo electrónico. Si deseas ejercer tus derechos ARCO o darte de baja en cualquier momento, escribe a <a href="mailto:${escapeHtml(supportEmail)}?subject=Dar%20de%20baja%20Vakania">${escapeHtml(supportEmail)}</a>.
         </p>
       </div>
     </div>
@@ -154,6 +154,7 @@ export default async function handler(req, res) {
       location,
       modality,
       alertsOptIn,
+      legalConsentAccepted,
       targetEmail,
       clientIp,
       fileName,
@@ -168,6 +169,7 @@ export default async function handler(req, res) {
     const cleanModality = String(modality || '').trim().slice(0, 80);
     const cleanJobId = String(jobId || '').trim().slice(0, 80);
     const wantsAlerts = alertsOptIn !== false;
+    const hasLegalConsent = legalConsentAccepted !== false;
 
     const applicantEmail = extractEmail(email);
     if (!cleanName || !applicantEmail || !cleanJobTitle) {
@@ -341,6 +343,8 @@ Este mensaje fue generado automaticamente a traves de Vakania - Bolsa de empleos
       location: cleanLocation,
       modality: cleanModality,
       alertsOptIn: wantsAlerts,
+      legalConsentAccepted: hasLegalConsent,
+      legalConsentAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
 

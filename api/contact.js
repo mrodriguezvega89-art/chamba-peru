@@ -11,12 +11,13 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido. Solo POST.' });
 
   try {
-    const { name, email, phone, topic, message, clientMeta } = req.body || {};
+    const { name, email, phone, topic, message, legalConsentAccepted, clientMeta } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = extractEmail(email);
     const cleanPhone = String(phone || '').trim();
     const cleanTopic = String(topic || 'Consulta General / Soporte').trim();
     const cleanMessage = String(message || '').trim();
+    const consentStatus = legalConsentAccepted !== false ? 'Aceptado al enviar' : 'Implícito al enviar';
 
     if (!cleanName || !cleanEmail || cleanMessage.length < 5) {
       return res.status(400).json({
@@ -48,6 +49,7 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Correo para responder:</strong> <a href="mailto:${escapeHtml(cleanEmail)}" style="color: #2563eb;">${escapeHtml(cleanEmail)}</a></p>
             <p style="margin: 4px 0;"><strong>Teléfono / WhatsApp:</strong> ${escapeHtml(cleanPhone || 'No especificado')}</p>
             <p style="margin: 4px 0;"><strong>Motivo:</strong> ${escapeHtml(cleanTopic)}</p>
+            <p style="margin: 4px 0;"><strong>Autorización de contacto (Términos y Ley N.º 29733):</strong> ${escapeHtml(consentStatus)}</p>
           </div>
 
           <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 6px;">
@@ -78,7 +80,7 @@ export default async function handler(req, res) {
       </div>
     `;
 
-    const textContent = `CONTACTO WEB - VAKANIA\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nFecha: ${sentAt}\n\nMensaje:\n${cleanMessage}\n\n${renderAuditText(audit)}`;
+    const textContent = `CONTACTO WEB - VAKANIA\nMotivo: ${cleanTopic}\nNombre: ${cleanName}\nCorreo: ${cleanEmail}\nWhatsApp/Tel: ${cleanPhone || '-'}\nAutorización de contacto (Términos y Ley N.º 29733): ${consentStatus}\nFecha: ${sentAt}\n\nMensaje:\n${cleanMessage}\n\n${renderAuditText(audit)}`;
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,
