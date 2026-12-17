@@ -15,6 +15,8 @@ import {
   checkFreePlanUsage,
   persistDirectPublication,
   buildAdminStatusMailtos,
+  buildAdminActionUrls,
+  renderAdminQuickActionsHtml,
   maskDirectContactInfo
 } from './_publications.js';
 
@@ -239,6 +241,7 @@ export default async function handler(req, res) {
 
     const directRecord = {
       id: generatedId,
+      referenceCode,
       sourceType: 'direct',
       sourceName: 'Publicada directamente en Vakania',
       companyName: cleanCompany,
@@ -321,6 +324,11 @@ export default async function handler(req, res) {
       amountPen: effectivePricePen,
       resumeUrl: resumeUrl || ''
     });
+    const adminActionUrls = buildAdminActionUrls({
+      referenceCode,
+      jobId: generatedId,
+      pricePen: effectivePricePen
+    });
 
     const riskTitleTag = audit.riskLevel === 'ALTO' ? '⚠️ [POSIBLE VPN]' : audit.riskLevel === 'MEDIO' ? '⚡ [REVISAR IP]' : '';
     const rucCorpStatus = [
@@ -354,17 +362,7 @@ export default async function handler(req, res) {
             <p style="margin: 4px 0;"><strong>Plan (${planConfig.slots} vacante/s · cupo ${effectivePackSlot}/${planConfig.slots} · ${planConfig.durationDays} días · prioridad ${planConfig.priorityHours}h):</strong> ${escapeHtml(planConfig.label)} — S/${effectivePricePen}${isPackFollowup ? ` (Cubierto por Pack ${escapeHtml(rawPackRef)})` : ''}</p>
             ${contactInfoRedacted ? '<p style="margin: 6px 0 0; color: #b45309; font-weight: 700;">⚠️ Se ocultaron automáticamente correos o teléfonos con asteriscos en la descripción/requisitos para canalizar CVs por Vakania.</p>' : ''}
           </div>
-          ${cleanCommEmail ? `
-            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
-              <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #102a4c;">Respuestas rápidas al solicitante (${escapeHtml(cleanCommEmail)}):</p>
-              <a href="${escapeHtml(approveMailto)}" style="display: inline-block; margin: 0 8px 6px 0; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
-                ✓ Aprobar y enviar enlace directo →
-              </a>
-              ${effectivePricePen > 0 ? `<a href="${escapeHtml(paymentErrorMailto)}" style="display: inline-block; margin: 0 0 6px; background: #b91c1c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
-                ✕ Error en pago →
-              </a>` : ''}
-            </div>
-          ` : ''}
+          ${renderAdminQuickActionsHtml({ adminActionUrls, approveMailto, paymentErrorMailto, notifyEmail: cleanCommEmail || cleanEmail, pricePen: effectivePricePen })}
           <p><strong>Descripción:</strong><br/>${escapeHtml(cleanDescription).replace(/\n/g, '<br/>')}</p>
           <p><strong>Requisitos:</strong><br/>${escapeHtml(cleanRequirements).replace(/\n/g, '<br/>')}</p>
           ${renderAuditEmailHtml(audit)}

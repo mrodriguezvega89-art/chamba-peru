@@ -1,7 +1,12 @@
 // Serverless Function para Vercel: Envío directo de constancia / captura de pago Yape desde la web
 import { sendViaBrevo, escapeHtml, extractEmail } from './_brevo.js';
 import { inspectConnectionAudit, renderAuditEmailHtml, renderAuditText } from './_audit.js';
-import { buildAdminStatusMailtos } from './_publications.js';
+import {
+  buildAdminStatusMailtos,
+  buildAdminActionUrls,
+  renderAdminQuickActionsHtml,
+  markProofReceivedInStorage
+} from './_publications.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -46,7 +51,10 @@ export default async function handler(req, res) {
     const adminEmail = process.env.PAYMENT_CONFIRM_EMAIL || process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const supportEmail = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const sentAt = new Date().toLocaleString('es-PE', { timeZone: 'America/Lima' });
-    const audit = await inspectConnectionAudit(req, body.clientMeta);
+    const [audit] = await Promise.all([
+      inspectConnectionAudit(req, body.clientMeta),
+      markProofReceivedInStorage({ referenceCode, jobId, operationNumber, fileName }).catch(() => false)
+    ]);
 
     const resumeUrl = notifyEmail
       ? `https://vakania.com/?pago=${encodeURIComponent(referenceCode)}&monto=${amountPen}&plan=${encodeURIComponent(planId || 'basic')}&empresa=${encodeURIComponent(companyName)}&cargo=${encodeURIComponent(title)}&correo=${encodeURIComponent(postulationEmail || notifyEmail)}&comm=${encodeURIComponent(notifyEmail)}`
@@ -64,6 +72,11 @@ export default async function handler(req, res) {
       applicationChannel,
       amountPen,
       resumeUrl
+    });
+    const adminActionUrls = buildAdminActionUrls({
+      referenceCode,
+      jobId,
+      pricePen: amountPen || 5
     });
 
     const htmlContent = `
@@ -85,17 +98,7 @@ export default async function handler(req, res) {
             ${notes ? `<p style="margin: 4px 0;"><strong>Comentario:</strong> ${escapeHtml(notes)}</p>` : ''}
             <p style="margin: 4px 0;"><strong>Comprobante adjunto:</strong> ${fileBase64 ? escapeHtml(fileName || 'comprobante_yape.jpg') : 'Sin archivo adjunto'}</p>
           </div>
-          ${notifyEmail ? `
-            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
-              <p style="margin: 0 0 10px; font-size: 12px; font-weight: 700; color: #102a4c;">Acciones rápidas al validar en tu app Yape:</p>
-              <a href="${escapeHtml(approveMailto)}" style="display: inline-block; margin: 0 8px 8px 0; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 9px 14px; border-radius: 8px;">
-                ✓ Aprobar y avisar publicación →
-              </a>
-              <a href="${escapeHtml(paymentErrorMailto)}" style="display: inline-block; margin: 0 0 8px; background: #b91c1c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 9px 14px; border-radius: 8px;">
-                ✕ Enviar error de pago →
-              </a>
-            </div>
-          ` : ''}
+          ${renderAdminQuickActionsHtml({ adminActionUrls, approveMailto, paymentErrorMailto, notifyEmail, pricePen: amountPen || 5 })}
           ${renderAuditEmailHtml(audit)}
           <p style="font-size: 11px; color: #60708c; margin-top: 12px;">Recibido el ${escapeHtml(sentAt)} (Hora Lima)</p>
         </div>

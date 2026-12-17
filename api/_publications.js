@@ -1,6 +1,8 @@
 // Helpers compartidos para publicaciones directas de empresas en Vakania
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sendViaBrevo, escapeHtml } from './_brevo.js';
 
 export const PUBLISH_FIELD_LIMITS = {
   companyName: 120,
@@ -410,16 +412,25 @@ export async function persistDirectPublication(record) {
   const kv = getUpstashConfig();
   if (kv) {
     try {
-      const headers = { Authorization: `Bearer ${kv.token}` };
-      await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_pub:${record.id}`)}/${encodeURIComponent(JSON.stringify(record))}`, { method: 'POST', headers });
+      const storedRecord = {
+        ...record,
+        createdAt: record.createdAt || new Date().toISOString()
+      };
+      const okSet = await upstashCmd(kv, 'SET', `vakania_pub:${record.id}`, JSON.stringify(storedRecord));
+      if (record.referenceCode) {
+        await upstashCmd(kv, 'SET', `vakania_ref:${String(record.referenceCode).toUpperCase()}`, record.id);
+      }
+      if (record.status !== 'active') {
+        await upstashCmd(kv, 'SADD', 'vakania_pending_ids', record.id);
+      }
       if (record.plan === 'free') {
-        if (record.ruc) await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_free_ruc:${record.ruc}`)}/${encodeURIComponent(record.id)}`, { method: 'POST', headers });
+        if (record.ruc) await upstashCmd(kv, 'SET', `vakania_free_ruc:${record.ruc}`, record.id);
         const dom = extractEmailDomain(record.companyEmail);
         if (isCorporateEmailDomain(dom)) {
-          await fetch(`${kv.url}/set/${encodeURIComponent(`vakania_free_domain:${dom}`)}/${encodeURIComponent(record.id)}`, { method: 'POST', headers });
+          await upstashCmd(kv, 'SET', `vakania_free_domain:${dom}`, record.id);
         }
       }
-      if (!result.persisted) {
+      if (okSet && !result.persisted) {
         result.persisted = true;
         result.backend = 'upstash';
       }
@@ -429,6 +440,619 @@ export async function persistDirectPublication(record) {
   }
 
   return result;
+}
+
+async function upstashCmd(kv, ...args) {
+  if (!kv) return null;
+  const res = await fetch(kv.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${kv.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(args)
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data?.result ?? null;
+}
+
+export function getAdminActionSecret() {
+  return String(
+    process.env.ADMIN_ACTION_SECRET ||
+    process.env.ADMIN_STATS_TOKEN ||
+    process.env.GITHUB_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    ''
+  ).trim();
+}
+
+export function signAdminAction({ action, ref = '', jobId = '', ts }) {
+  const secret = getAdminActionSecret();
+  if (!secret) return '';
+  const payload = `${String(action || '')}|${String(ref || '').toUpperCase()}|${String(jobId || '')}|${String(ts || '')}`;
+  return crypto.createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+export function verifyAdminAction({ action, ref = '', jobId = '', ts, sig }) {
+  const secret = getAdminActionSecret();
+  if (!secret || !sig || !ts) return { ok: false, reason: 'missing_secret_or_signature' };
+  const tsNum = Number(ts);
+  if (!Number.isFinite(tsNum) || Math.abs(Date.now() - tsNum) > 30 * 86400 * 1000) {
+    return { ok: false, reason: 'expired' };
+  }
+  const expected = signAdminAction({ action, ref, jobId, ts: String(ts) });
+  const a = Buffer.from(String(sig), 'utf8');
+  const b = Buffer.from(String(expected), 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  return { ok: true };
+}
+
+export function buildAdminActionUrls({ referenceCode, jobId = '', pricePen = 0 }) {
+  const secret = getAdminActionSecret();
+  if (!secret || !referenceCode) return null;
+  const ts = String(Date.now());
+  const cleanRef = String(referenceCode).trim().toUpperCase();
+  const cleanId = String(jobId || '').trim();
+  const makeUrl = (action) => {
+    const sig = signAdminAction({ action, ref: cleanRef, jobId: cleanId, ts });
+    const params = new URLSearchParams({ action, ref: cleanRef, id: cleanId, ts, sig });
+    return `https://vakania.com/api/admin-action?${params.toString()}`;
+  };
+  return {
+    approveUrl: makeUrl('approve'),
+    paymentErrorUrl: Number(pricePen) > 0 ? makeUrl('payment_error') : null,
+    rejectUrl: makeUrl('reject')
+  };
+}
+
+export function renderAdminQuickActionsHtml({
+  adminActionUrls,
+  approveMailto = '',
+  paymentErrorMailto = '',
+  notifyEmail = '',
+  pricePen = 0
+}) {
+  if (!adminActionUrls && !notifyEmail) return '';
+  if (adminActionUrls) {
+    return `
+      <div style="background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;">
+        <p style="margin: 0 0 10px; font-size: 12.5px; font-weight: 700; color: #064e3b;">Acciones en 1 clic (publica en vakania.com y notifica automáticamente):</p>
+        <a href="${escapeHtml(adminActionUrls.approveUrl)}" style="display: inline-block; margin: 0 8px 8px 0; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12.5px; padding: 10px 16px; border-radius: 8px;">
+          ✓ Aprobar, publicar y avisar →
+        </a>
+        ${adminActionUrls.paymentErrorUrl ? `<a href="${escapeHtml(adminActionUrls.paymentErrorUrl)}" style="display: inline-block; margin: 0 8px 8px 0; background: #b91c1c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12.5px; padding: 10px 14px; border-radius: 8px;">
+          ✕ Enviar error de pago →
+        </a>` : ''}
+        <a href="${escapeHtml(adminActionUrls.rejectUrl)}" style="display: inline-block; margin: 0 0 8px; background: #475569; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 10px 12px; border-radius: 8px;">
+          Rechazar aviso
+        </a>
+        ${notifyEmail && approveMailto ? `<p style="margin: 6px 0 0; font-size: 11px; color: #475569;">O si prefieres redactar correo manual: <a href="${escapeHtml(approveMailto)}">Aprobar por correo</a>${Number(pricePen) > 0 && paymentErrorMailto ? ` · <a href="${escapeHtml(paymentErrorMailto)}">Error por correo</a>` : ''}</p>` : ''}
+      </div>
+    `;
+  }
+
+  return `
+    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;">
+      <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; color: #102a4c;">Respuestas rápidas al solicitante (${escapeHtml(notifyEmail)}):</p>
+      <a href="${escapeHtml(approveMailto)}" style="display: inline-block; margin: 0 8px 6px 0; background: #0b6b5c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
+        ✓ Aprobar y avisar publicación →
+      </a>
+      ${Number(pricePen) > 0 && paymentErrorMailto ? `<a href="${escapeHtml(paymentErrorMailto)}" style="display: inline-block; margin: 0 0 6px; background: #b91c1c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 12px; padding: 8px 13px; border-radius: 8px;">
+        ✕ Enviar error de pago →
+      </a>` : ''}
+    </div>
+  `;
+}
+
+function mapSupabaseRowToRecord(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    referenceCode: row.reference_code || `VK-${String(row.id || '').slice(0, 8).toUpperCase()}`,
+    sourceType: row.source_type || 'direct',
+    sourceName: row.source_name || 'Publicada directamente en Vakania',
+    companyName: row.company_name,
+    ruc: row.ruc || null,
+    companyEmail: row.company_email || '',
+    communicationEmail: row.communication_email || row.company_email || '',
+    contactName: row.contact_name || row.company_name,
+    contactPhone: row.contact_phone || null,
+    title: row.title,
+    location: row.location || 'Lima',
+    category: row.category || 'Empresas Privadas Perú',
+    modality: row.modality || 'Tiempo Completo',
+    salary: row.salary || null,
+    applicationUrl: row.application_url || '',
+    description: row.description || '',
+    requirements: row.requirements || '',
+    closingDate: row.closing_date || null,
+    plan: row.plan || 'basic',
+    status: row.status || 'pending_review',
+    publishedAt: row.published_at || null,
+    expiresAt: row.expires_at || null,
+    priorityUntil: row.priority_until || null,
+    isFeatured: Boolean(row.is_featured),
+    isVerified: Boolean(row.is_verified),
+    clicksToApply: Number(row.clicks_to_apply || 0),
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null
+  };
+}
+
+export async function loadPublicationByRefOrId({ jobId = '', referenceCode = '' }) {
+  const cleanId = String(jobId || '').trim();
+  const cleanRef = String(referenceCode || '').trim().toUpperCase();
+  const kv = getUpstashConfig();
+  if (kv) {
+    try {
+      let targetId = cleanId;
+      if (!targetId && cleanRef) {
+        targetId = (await upstashCmd(kv, 'GET', `vakania_ref:${cleanRef}`)) || '';
+      }
+      if (targetId) {
+        const raw = await upstashCmd(kv, 'GET', `vakania_pub:${targetId}`);
+        if (raw) {
+          const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (parsed && parsed.id) return { record: parsed, backend: 'upstash' };
+        }
+      }
+    } catch {
+      // Continuar a Supabase
+    }
+  }
+
+  const sb = getSupabaseConfig();
+  if (sb && cleanId) {
+    try {
+      const res = await fetch(`${sb.url}/rest/v1/direct_publications?id=eq.${encodeURIComponent(cleanId)}&limit=1`, {
+        headers: { apikey: sb.key, Authorization: `Bearer ${sb.key}` }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows[0]) {
+          return { record: mapSupabaseRowToRecord(rows[0]), backend: 'supabase' };
+        }
+      }
+    } catch {
+      // Fallback
+    }
+  }
+
+  return { record: null, backend: null };
+}
+
+export async function markProofReceivedInStorage({ referenceCode, jobId = '', operationNumber = '', fileName = '' }) {
+  const { record } = await loadPublicationByRefOrId({ jobId, referenceCode });
+  if (!record) return false;
+  const updated = {
+    ...record,
+    proofOperationNumber: operationNumber || record.proofOperationNumber || '',
+    proofFileName: fileName || record.proofFileName || '',
+    proofReceivedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  const kv = getUpstashConfig();
+  if (kv) {
+    await upstashCmd(kv, 'SET', `vakania_pub:${updated.id}`, JSON.stringify(updated));
+    return true;
+  }
+  return false;
+}
+
+export function formatPublicationForBoard(record) {
+  const safeDesc = maskDirectContactInfo(record.description || '').text;
+  const safeReq = maskDirectContactInfo(record.requirements || '').text;
+  const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
+  const isFeatured = record.plan === 'featured';
+  const appUrl = record.applicationUrl || record.apply_url || '';
+  const hasEmailApply = appUrl.startsWith('mailto:') || (!/^https?:\/\//i.test(appUrl) && Boolean(record.companyEmail || record.employer_email));
+  const cleanEmail = record.companyEmail || record.employer_email || '';
+  const publishedDate = (record.publishedAt || new Date().toISOString()).slice(0, 10);
+  const expiresDate = (record.closingDate || record.expiresAt || '').slice(0, 10);
+
+  return {
+    ...record,
+    sourceType: 'direct',
+    sourceName: 'Publicada directamente en Vakania',
+    source: 'Publicada directamente en Vakania',
+    company: record.companyName || record.company,
+    companyName: record.companyName || record.company,
+    sector: record.category || record.sector || 'Empresas Privadas Perú',
+    category: record.category || record.sector || 'Empresas Privadas Perú',
+    contract_type: record.modality || record.contract_type || 'Tiempo Completo',
+    modality: record.modality || record.contract_type || 'Tiempo Completo',
+    description: safeDesc,
+    requirements: safeReq,
+    responsibilities: safeDesc,
+    applicationUrl: appUrl || (cleanEmail ? `mailto:${cleanEmail}?subject=${encodeURIComponent(`Postulación para ${record.title} — Vakania`)}` : ''),
+    apply_url: appUrl || (cleanEmail ? `mailto:${cleanEmail}?subject=${encodeURIComponent(`Postulación para ${record.title} — Vakania`)}` : ''),
+    employer_email: cleanEmail,
+    is_direct_apply: hasEmailApply,
+    published_at: publishedDate,
+    expires_at: expiresDate,
+    is_active: record.status === 'active',
+    is_directory: false,
+    isFeatured,
+    is_featured: isFeatured,
+    isVerified: Boolean(record.isVerified),
+    tags: [
+      isFeatured ? 'Destacada' : planConfig.id === 'priority' ? 'Prioritaria' : null,
+      record.isVerified ? 'Verificada' : null,
+      record.category || 'Empresas Privadas Perú',
+      hasEmailApply ? 'Postulación Directa con CV' : null
+    ].filter(Boolean)
+  };
+}
+
+export async function activateDirectPublicationInStorage(record) {
+  const now = new Date();
+  const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
+  const dates = computeLifecycleDates(planConfig, now);
+  const explicitCloseIso = /^\d{4}-\d{2}-\d{2}/.test(String(record.closingDate || ''))
+    ? String(record.closingDate)
+    : null;
+  const finalExpiresAt =
+    explicitCloseIso && explicitCloseIso.slice(0, 10) >= dates.publishedAt.slice(0, 10)
+      ? explicitCloseIso
+      : dates.expiresAt;
+
+  const updated = formatPublicationForBoard({
+    ...record,
+    status: 'active',
+    publishedAt: dates.publishedAt,
+    expiresAt: finalExpiresAt,
+    closingDate: finalExpiresAt,
+    priorityUntil: dates.priorityUntil,
+    isFeatured: planConfig.id === 'featured',
+    isVerified: true,
+    updatedAt: now.toISOString()
+  });
+
+  const savedTo = [];
+  const kv = getUpstashConfig();
+  if (kv) {
+    const okSet = await upstashCmd(kv, 'SET', `vakania_pub:${updated.id}`, JSON.stringify(updated));
+    await upstashCmd(kv, 'SADD', 'vakania_active_direct_ids', updated.id);
+    await upstashCmd(kv, 'SREM', 'vakania_pending_ids', updated.id);
+    if (updated.referenceCode) {
+      await upstashCmd(kv, 'SET', `vakania_ref:${String(updated.referenceCode).toUpperCase()}`, updated.id);
+    }
+    if (okSet) savedTo.push('upstash');
+  }
+
+  const sb = getSupabaseConfig();
+  if (sb) {
+    try {
+      const res = await fetch(`${sb.url}/rest/v1/direct_publications?id=eq.${encodeURIComponent(updated.id)}`, {
+        method: 'PATCH',
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({
+          status: 'active',
+          published_at: updated.publishedAt,
+          expires_at: updated.expiresAt,
+          priority_until: updated.priorityUntil,
+          is_featured: updated.isFeatured,
+          is_verified: true,
+          updated_at: updated.updatedAt
+        })
+      });
+      if (res.ok) savedTo.push('supabase');
+    } catch {
+      // Ignorar fallo secundario
+    }
+  }
+
+  const ghRes = await syncApprovedJobToGitHub(updated);
+  if (ghRes.ok) savedTo.push('github');
+
+  return { updated, savedTo };
+}
+
+export async function rejectDirectPublicationInStorage(record) {
+  const nowIso = new Date().toISOString();
+  const updated = { ...record, status: 'rejected', is_active: false, updatedAt: nowIso };
+  const kv = getUpstashConfig();
+  if (kv) {
+    await upstashCmd(kv, 'SET', `vakania_pub:${updated.id}`, JSON.stringify(updated));
+    await upstashCmd(kv, 'SREM', 'vakania_active_direct_ids', updated.id);
+    await upstashCmd(kv, 'SREM', 'vakania_pending_ids', updated.id);
+  }
+  const sb = getSupabaseConfig();
+  if (sb) {
+    await fetch(`${sb.url}/rest/v1/direct_publications?id=eq.${encodeURIComponent(updated.id)}`, {
+      method: 'PATCH',
+      headers: { apikey: sb.key, Authorization: `Bearer ${sb.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'rejected', updated_at: nowIso })
+    }).catch(() => null);
+  }
+  return updated;
+}
+
+export async function listActiveDirectPublicationsFromStorage() {
+  const nowIso = new Date().toISOString();
+  const kv = getUpstashConfig();
+  if (kv) {
+    try {
+      const ids = await upstashCmd(kv, 'SMEMBERS', 'vakania_active_direct_ids');
+      if (Array.isArray(ids) && ids.length > 0) {
+        const keys = ids.map((id) => `vakania_pub:${id}`);
+        const rawList = await upstashCmd(kv, 'MGET', ...keys);
+        const jobs = [];
+        for (const item of rawList || []) {
+          if (!item) continue;
+          const rec = typeof item === 'string' ? JSON.parse(item) : item;
+          if (!rec || rec.status !== 'active') continue;
+          if (rec.expiresAt && rec.expiresAt < nowIso) continue;
+          jobs.push(formatPublicationForBoard(rec));
+        }
+        return jobs;
+      }
+      return [];
+    } catch {
+      // Fallback a Supabase
+    }
+  }
+
+  const sb = getSupabaseConfig();
+  if (sb) {
+    try {
+      const res = await fetch(`${sb.url}/rest/v1/direct_publications?status=eq.active&order=published_at.desc&limit=50`, {
+        headers: { apikey: sb.key, Authorization: `Bearer ${sb.key}` }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        return (rows || [])
+          .map(mapSupabaseRowToRecord)
+          .filter((r) => r && (!r.expiresAt || r.expiresAt >= nowIso))
+          .map(formatPublicationForBoard);
+      }
+    } catch {
+      // Sin almacenamiento remoto activo
+    }
+  }
+  return [];
+}
+
+export async function syncApprovedJobToGitHub(activeJob) {
+  const token = String(process.env.GITHUB_TOKEN || '').trim();
+  const repo = String(process.env.GITHUB_REPO || 'mrodriguezvega89-art/chamba-peru').trim();
+  const branch = String(process.env.GITHUB_BRANCH || 'main').trim();
+  if (!token) return { ok: false, skipped: true };
+
+  const ghHeaders = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'vakania-admin-action',
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+
+  try {
+    const [refRes, featRes, jobsRes] = await Promise.all([
+      fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${branch}`, { headers: ghHeaders }),
+      fetch(`https://api.github.com/repos/${repo}/contents/backend/data/featured_jobs.json?ref=${branch}`, { headers: ghHeaders }),
+      fetch(`https://api.github.com/repos/${repo}/contents/web/public/data/jobs.json?ref=${branch}`, { headers: ghHeaders })
+    ]);
+    if (!refRes.ok || !featRes.ok) return { ok: false, status: featRes.status };
+
+    const refData = await refRes.json();
+    const headCommitSha = refData.object.sha;
+    const commitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits/${headCommitSha}`, { headers: ghHeaders });
+    if (!commitRes.ok) return { ok: false, status: commitRes.status };
+    const commitData = await commitRes.json();
+    const baseTreeSha = commitData.tree.sha;
+
+    const featFile = await featRes.json();
+    const featList = JSON.parse(Buffer.from(featFile.content, 'base64').toString('utf8'));
+    const nextFeatured = [activeJob, ...(Array.isArray(featList) ? featList.filter((j) => j.id !== activeJob.id) : [])];
+
+    const treeItems = [];
+    const createBlob = async (contentStr) => {
+      const bRes = await fetch(`https://api.github.com/repos/${repo}/git/blobs`, {
+        method: 'POST',
+        headers: { ...ghHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: contentStr, encoding: 'utf-8' })
+      });
+      if (!bRes.ok) return null;
+      const bData = await bRes.json();
+      return bData.sha;
+    };
+
+    const featBlobSha = await createBlob(`${JSON.stringify(nextFeatured, null, 2)}\n`);
+    if (!featBlobSha) return { ok: false };
+    treeItems.push({ path: 'backend/data/featured_jobs.json', mode: '100644', type: 'blob', sha: featBlobSha });
+
+    if (jobsRes.ok) {
+      const jobsFile = await jobsRes.json();
+      let rawJobsStr = '';
+      if (jobsFile.content) {
+        rawJobsStr = Buffer.from(jobsFile.content, 'base64').toString('utf8');
+      } else if (jobsFile.download_url) {
+        const dl = await fetch(jobsFile.download_url, { headers: ghHeaders });
+        if (dl.ok) rawJobsStr = await dl.text();
+      }
+      if (rawJobsStr) {
+        const jobsPayload = JSON.parse(rawJobsStr);
+        const existingJobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
+        jobsPayload.jobs = [activeJob, ...existingJobs.filter((j) => j.id !== activeJob.id)];
+        if (jobsPayload.metadata) {
+          jobsPayload.metadata.last_updated = new Date().toISOString();
+          jobsPayload.metadata.total_active = jobsPayload.jobs.length;
+        }
+        const jobsBlobSha = await createBlob(JSON.stringify(jobsPayload, null, 2));
+        if (jobsBlobSha) {
+          treeItems.push({ path: 'web/public/data/jobs.json', mode: '100644', type: 'blob', sha: jobsBlobSha });
+        }
+      }
+    }
+
+    const newTreeRes = await fetch(`https://api.github.com/repos/${repo}/git/trees`, {
+      method: 'POST',
+      headers: { ...ghHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_tree: baseTreeSha, tree: treeItems })
+    });
+    if (!newTreeRes.ok) return { ok: false, status: newTreeRes.status };
+    const newTree = await newTreeRes.json();
+
+    const newCommitRes = await fetch(`https://api.github.com/repos/${repo}/git/commits`, {
+      method: 'POST',
+      headers: { ...ghHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: `chore(publish): aprobar y publicar ${activeJob.title} (${activeJob.referenceCode || activeJob.id})`,
+        tree: newTree.sha,
+        parents: [headCommitSha]
+      })
+    });
+    if (!newCommitRes.ok) return { ok: false, status: newCommitRes.status };
+    const newCommit = await newCommitRes.json();
+
+    const updRefRes = await fetch(`https://api.github.com/repos/${repo}/git/refs/heads/${branch}`, {
+      method: 'PATCH',
+      headers: { ...ghHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha: newCommit.sha })
+    });
+    return { ok: updRefRes.ok, sha: newCommit.sha };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'github_sync_error' };
+  }
+}
+
+export async function sendApprovalNotificationEmail(record) {
+  const toEmail = record.communicationEmail || record.companyEmail;
+  if (!toEmail) return { ok: false, reason: 'missing_email' };
+  const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
+  const planText = `${planConfig.label}${planConfig.pricePen ? ` (S/${planConfig.pricePen})` : ' (Gratis)'}`;
+  const startDate = (record.publishedAt || new Date().toISOString()).slice(0, 10);
+  const endDate = (record.closingDate || record.expiresAt || '').slice(0, 10);
+  const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
+  const channel = String(record.applicationUrl || record.companyEmail || toEmail).replace(/^mailto:/i, '').split('?')[0];
+  const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
+  const isPaid = planConfig.pricePen > 0;
+
+  const subject = isPaid
+    ? `Pago aprobado y vacante publicada en Vakania (${ref}) — ${record.title}`
+    : `Vacante aprobada y publicada en Vakania (${ref}) — ${record.title}`;
+
+  const htmlContent = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #dce4ef;border-radius:14px;overflow:hidden;background:#ffffff;">
+      <div style="background:#0b6b5c;color:#ffffff;padding:20px 24px;">
+        <h2 style="margin:0;font-size:18px;">Vacante aprobada y publicada (${escapeHtml(ref)})</h2>
+        <p style="margin:6px 0 0;font-size:13px;color:#d1fae5;">Plan ${escapeHtml(planText)} · Vigencia del ${escapeHtml(startDate)} al ${escapeHtml(endDate)}</p>
+      </div>
+      <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
+        <p>Hola equipo de <strong>${escapeHtml(record.companyName || 'su empresa')}</strong>,</p>
+        <p>Confirmamos que ${isPaid ? 'tu abono fue verificado y tu aviso' : 'tu revisión editorial fue aprobada y tu aviso'} <strong>${escapeHtml(record.title)}</strong> ya se encuentra activo en Vakania.</p>
+        <div style="background:#f6f8fb;border:1px solid #dce4ef;border-radius:10px;padding:12px 14px;margin:14px 0;">
+          <p style="margin:4px 0;"><strong>Plan contratado:</strong> ${escapeHtml(planText)}</p>
+          <p style="margin:4px 0;"><strong>Fecha de inicio:</strong> ${escapeHtml(startDate)}</p>
+          <p style="margin:4px 0;"><strong>Fecha de fin / cierre:</strong> ${escapeHtml(endDate)}</p>
+          <p style="margin:4px 0;"><strong>Canal de postulación (CVs):</strong> ${escapeHtml(channel)}</p>
+        </div>
+        <div style="text-align:center;margin:20px 0;">
+          <a href="${escapeHtml(directUrl)}" style="display:inline-block;background:#0b6b5c;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px;">
+            Ver tu vacante publicada en Vakania →
+          </a>
+        </div>
+        <p style="font-size:12px;color:#354766;">
+          <strong>¿Cómo funciona?</strong> Los postulantes revisan tu aviso y envían su CV directamente a través de Vakania hacia <strong>${escapeHtml(channel)}</strong> sin intermediarios ni comisiones.
+        </p>
+        <p style="font-size:12px;color:#60708c;">Consultas: contacto@vakania.com · https://vakania.com/</p>
+      </div>
+    </div>
+  `;
+
+  const textContent = [
+    `Hola equipo de ${record.companyName || 'su empresa'}:`,
+    '',
+    `Confirmamos que tu aviso "${record.title}" (${ref}) ya está aprobado y publicado en Vakania.`,
+    `Plan: ${planText} | Vigencia: ${startDate} al ${endDate}`,
+    `Enlace directo: ${directUrl}`,
+    `Los postulantes enviarán sus CVs directamente a ${channel} sin intermediarios.`,
+    '',
+    'Equipo Vakania · contacto@vakania.com'
+  ].join('\n');
+
+  return sendViaBrevo({
+    toEmail,
+    toName: record.companyName || 'Empresa',
+    bccEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToName: 'Vakania',
+    subject,
+    htmlContent,
+    textContent
+  });
+}
+
+export async function sendPaymentErrorNotificationEmail(record) {
+  const toEmail = record.communicationEmail || record.companyEmail;
+  if (!toEmail) return { ok: false, reason: 'missing_email' };
+  const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
+  const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
+  const resumeUrl = `https://vakania.com/?pago=${encodeURIComponent(ref)}&monto=${planConfig.pricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(record.companyName || '')}&cargo=${encodeURIComponent(record.title || '')}&correo=${encodeURIComponent(record.companyEmail || toEmail)}&comm=${encodeURIComponent(toEmail)}`;
+
+  const htmlContent = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #fecaca;border-radius:14px;overflow:hidden;background:#ffffff;">
+      <div style="background:#b91c1c;color:#ffffff;padding:20px 24px;">
+        <h2 style="margin:0;font-size:18px;">Error al verificar tu pago Yape (${escapeHtml(ref)})</h2>
+      </div>
+      <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
+        <p>Hola equipo de <strong>${escapeHtml(record.companyName || 'su empresa')}</strong>,</p>
+        <p>Revisamos la constancia enviada para <strong>${escapeHtml(record.title)}</strong> (código <strong>${escapeHtml(ref)}</strong> · S/${planConfig.pricePen} PEN), pero no pudimos confirmar el ingreso en nuestra cuenta Yape.</p>
+        <p>Por favor verifica que el abono esté realizado a nombre de <strong>Michel E. Rodriguez V.</strong> y vuelve a subir la captura real desde este enlace:</p>
+        <div style="text-align:center;margin:18px 0;">
+          <a href="${escapeHtml(resumeUrl)}" style="display:inline-block;background:#102a4c;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;">
+            Volver a subir comprobante (${escapeHtml(ref)}) →
+          </a>
+        </div>
+        <p style="font-size:12px;color:#60708c;">Si consideras que hubo un error bancario, responde a contacto@vakania.com.</p>
+      </div>
+    </div>
+  `;
+
+  const textContent = [
+    `Hola equipo de ${record.companyName || 'su empresa'}:`,
+    `No pudimos confirmar el abono Yape de "${record.title}" (${ref} · S/${planConfig.pricePen} PEN).`,
+    `Vuelve a subir tu comprobante correcto aquí: ${resumeUrl}`,
+    `Consultas: contacto@vakania.com`
+  ].join('\n');
+
+  return sendViaBrevo({
+    toEmail,
+    toName: record.companyName || 'Empresa',
+    bccEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToName: 'Vakania',
+    subject: `Error en verificación de pago Yape (${ref}) — Vakania`,
+    htmlContent,
+    textContent
+  });
+}
+
+export async function sendRejectedNotificationEmail(record) {
+  const toEmail = record.communicationEmail || record.companyEmail;
+  if (!toEmail) return { ok: false, reason: 'missing_email' };
+  const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
+
+  return sendViaBrevo({
+    toEmail,
+    toName: record.companyName || 'Empresa',
+    bccEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+    replyToName: 'Vakania',
+    subject: `Revisión de tu publicación (${ref}) — Vakania`,
+    htmlContent: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #dce4ef;border-radius:12px;"><h3 style="margin-top:0;color:#102a4c;">Publicación no aprobada (${escapeHtml(ref)})</h3><p style="font-size:13px;color:#334155;line-height:1.6;">Hola equipo de <strong>${escapeHtml(record.companyName || 'su empresa')}</strong>,<br/>La solicitud para <strong>${escapeHtml(record.title || 'tu aviso')}</strong> no superó la revisión editorial de Vakania. Si necesitas corregir datos o aclarar la oferta, responde a <a href="mailto:contacto@vakania.com">contacto@vakania.com</a>.</p></div>`,
+    textContent: `Hola ${record.companyName || ''}, tu solicitud "${record.title || ''}" (${ref}) no superó la revisión editorial de Vakania. Escribe a contacto@vakania.com si deseas más detalles.`
+  });
 }
 
 const DIRECT_EMAIL_REGEX = /(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+(?:[ \t]*@[ \t]*|[ \t]*(?:\(|\[)[ \t]*(?:arroba|at)[ \t]*(?:\)|\])[ \t]*|[ \t]+arroba[ \t]+)[a-zA-Z0-9-]+(?:[ \t]*(?:\.|[ \t]+(?:punto|dot)[ \t]+)[ \t]*[a-zA-Z0-9-]{2,})+/gi;

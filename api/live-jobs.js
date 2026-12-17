@@ -1,6 +1,7 @@
 // Serverless Function para Vercel: Sincronización en Vivo de Vacantes Recientes en Perú
 // Consulta MTPE Empleos Perú y Computrabajo Perú con caché CDN de 15 minutos.
 import crypto from 'crypto';
+import { listActiveDirectPublicationsFromStorage } from './_publications.js';
 
 const DEPARTMENTS_MAP = {
   '01': 'Amazonas', '02': 'Áncash', '03': 'Apurímac', '04': 'Arequipa', '05': 'Ayacucho',
@@ -233,6 +234,18 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  const mode = typeof req.query?.mode === 'string' ? req.query.mode.trim().toLowerCase() : '';
+  if (mode === 'direct') {
+    res.setHeader('Cache-Control', 'no-store');
+    const directJobs = await listActiveDirectPublicationsFromStorage().catch(() => []);
+    return res.status(200).json({
+      updated_at: new Date().toISOString(),
+      total: directJobs.length,
+      mode: 'direct',
+      jobs: directJobs
+    });
+  }
+
   // Caché CDN en Vercel de 15 min (o sin caché si pasa q)
   const rawQ = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
   const slug = rawQ
@@ -250,14 +263,15 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
   }
 
-  const [ctRes, mtpeRes] = await Promise.all([
+  const [directJobs, ctRes, mtpeRes] = await Promise.all([
+    listActiveDirectPublicationsFromStorage().catch(() => []),
     fetchComputrabajoLive(slug || null),
     fetchMtpeLive()
   ]);
 
   const seen = new Set();
   const merged = [];
-  for (const job of [...ctRes.jobs, ...mtpeRes.jobs]) {
+  for (const job of [...directJobs, ...ctRes.jobs, ...mtpeRes.jobs]) {
     if (!seen.has(job.id)) {
       seen.add(job.id);
       merged.push(job);

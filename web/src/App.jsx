@@ -910,6 +910,7 @@ export default function App() {
     const slotsTotal = resultData.plan?.slots || (resultData.plan?.id === 'recruiter' ? 3 : 1);
     const submittedTitles = formDataSnapshot.packSubmittedTitles || (formDataSnapshot.title ? [formDataSnapshot.title] : []);
     const record = {
+      jobId: resultData.publication?.id || resultData.jobId || '',
       referenceCode: resultData.packReferenceCode || resultData.referenceCode,
       status: 'pending_payment',
       proofSubmitted: Boolean(formDataSnapshot.proofSubmitted),
@@ -1080,6 +1081,18 @@ export default function App() {
     trackJobClick(job.id);
   };
 
+  // Cargar vacantes directas activas en tiempo real (sin esperar rebuild estático)
+  const refreshDirectJobs = async () => {
+    try {
+      const res = await fetch('/api/live-jobs?mode=direct', { cache: 'no-store' });
+      if (!res.ok) return;
+      const directData = await res.json();
+      if (Array.isArray(directData?.jobs) && directData.jobs.length > 0) {
+        setJobs((prev) => mergeJobsLists(prev, directData.jobs));
+      }
+    } catch { /* noop */ }
+  };
+
   // Actualizar vacantes en vivo (/api/live-jobs)
   const refreshLiveJobs = async (queryText = '') => {
     setIsRefreshingLive(true);
@@ -1177,6 +1190,7 @@ export default function App() {
         setJobs((prev) => mergeJobsLists(data.jobs || [], prev));
         setMetadata(data.metadata || null);
         setLoading(false);
+        refreshDirectJobs();
         refreshLiveJobs();
       })
       .catch((err) => {
@@ -3081,7 +3095,7 @@ export default function App() {
                 startDate: new Date().toISOString().slice(0, 10),
                 endDate: pubForm.closingDate.trim() || getDefaultClosingDate(pubResult?.plan?.id || planType),
                 applicationChannel: pubForm.applicationUrl.trim() || pubForm.companyEmail.trim(),
-                jobId: pubResult?.publication?.id || '',
+                jobId: pubResult?.publication?.id || pubResult?.jobId || savedPendingPayment?.jobId || '',
                 operationNumber: opNum,
                 notes: proofForm.notes.trim(),
                 fileName: proofForm.file?.name || '',
