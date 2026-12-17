@@ -629,6 +629,59 @@ const getCompanyInitials = (company = '') => {
   return 'VK';
 };
 
+const HERO_BACKGROUNDS = [
+  {
+    src: '/vakania-hero-professional.png',
+    pos: 'right 24%',
+    alt: 'Profesional peruana revisando oportunidades laborales en Lima'
+  },
+  {
+    src: '/hero/hero-02.jpg',
+    pos: 'right 26%',
+    alt: 'Ejecutivo financiero trabajando desde oficina moderna en Lima'
+  },
+  {
+    src: '/hero/hero-03.jpg',
+    pos: 'right 18%',
+    alt: 'Ingeniero civil peruano revisando planos en obra de Lima'
+  },
+  {
+    src: '/hero/hero-04.jpg',
+    pos: 'right 18%',
+    alt: 'Supervisora logística coordinando operaciones con tablet'
+  },
+  {
+    src: '/hero/hero-05.jpg',
+    pos: 'right 20%',
+    alt: 'Ingeniera de minería y energía en centro de control andino'
+  },
+  {
+    src: '/hero/hero-06.jpg',
+    pos: 'right 22%',
+    alt: 'Ingeniero industrial calibrando sistemas en planta moderna'
+  },
+  {
+    src: '/hero/hero-07.jpg',
+    pos: 'right 34%',
+    alt: 'Equipo corporativo colaborando en torre empresarial de Lima'
+  },
+  {
+    src: '/hero/hero-08.jpg',
+    pos: 'right 18%',
+    alt: 'Especialista de salud gestionando información clínica digital'
+  },
+  {
+    src: '/hero/hero-09.jpg',
+    pos: 'right 20%',
+    alt: 'Especialista en tecnología analizando proyectos digitales en Lima'
+  },
+  {
+    src: '/hero/hero-10.jpg',
+    pos: 'right 22%',
+    alt: 'Arquitecto revisando modelado CAD 3D en estudio de Miraflores'
+  }
+];
+
 export default function App() {
   const [initialUrlState] = useState(() => parseInitialUrlState());
 
@@ -657,6 +710,47 @@ export default function App() {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [loadedHeroSlides, setLoadedHeroSlides] = useState(() => new Set([0]));
+
+  // Rotación automática y precarga progresiva de los 10 fondos del Hero
+  useEffect(() => {
+    const nextIdx = (heroSlideIdx + 1) % HERO_BACKGROUNDS.length;
+    let cancelled = false;
+
+    const preloadTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      const img = new window.Image();
+      img.onload = () => {
+        if (!cancelled) {
+          setLoadedHeroSlides((prev) => {
+            if (prev.has(nextIdx)) return prev;
+            const updated = new Set(prev);
+            updated.add(nextIdx);
+            return updated;
+          });
+        }
+      };
+      img.src = HERO_BACKGROUNDS[nextIdx].src;
+    }, 900);
+
+    const rotateTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoadedHeroSlides((prev) => {
+        if (prev.has(nextIdx)) return prev;
+        const updated = new Set(prev);
+        updated.add(nextIdx);
+        return updated;
+      });
+      setHeroSlideIdx(nextIdx);
+    }, 5500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(preloadTimer);
+      window.clearTimeout(rotateTimer);
+    };
+  }, [heroSlideIdx]);
 
   const [savedPendingPayment, setSavedPendingPayment] = useState(() => {
     if (initialUrlState.pendingPayment) {
@@ -1211,7 +1305,7 @@ export default function App() {
     measure();
 
     const onScroll = () => {
-      setScrolledPastHero(window.scrollY > 360);
+      setScrolledPastHero(window.scrollY > 175);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -2399,7 +2493,24 @@ export default function App() {
       <main id="inicio">
         {/* 2. Hero Editorial de Alta Confianza */}
         <section className="vk-hero">
-          <div className="hero-photo" role="img" aria-label="Profesional revisando oportunidades laborales"></div>
+          <div
+            className="hero-photos-track"
+            role="img"
+            aria-label={HERO_BACKGROUNDS[heroSlideIdx]?.alt || 'Profesionales revisando oportunidades laborales en Perú'}
+          >
+            {HERO_BACKGROUNDS.map((slide, idx) => (
+              <div
+                key={slide.src}
+                className={`hero-photo-slide${idx === heroSlideIdx ? ' is-active' : ''}`}
+                data-slide-idx={idx}
+                style={{
+                  '--hero-pos': slide.pos || 'right 24%',
+                  backgroundImage: loadedHeroSlides.has(idx) ? `url('${slide.src}')` : undefined,
+                  zIndex: idx === heroSlideIdx ? 2 : 1
+                }}
+              />
+            ))}
+          </div>
           <div className="vk-container hero-grid">
             <div className="hero-copy">
               <span className="eyebrow eyebrow-light">
