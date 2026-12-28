@@ -3,6 +3,8 @@
 // y oferta "Solo por hoy S/4 (antes S/5)" al día siguiente SOLO si no renovó ni publicó otra vacante.
 import {
   getAdminActionSecret,
+  loadPublicationByRefOrId,
+  publishDirectJobToFacebook,
   runRenewalLifecycleSweep
 } from './_publications.js';
 
@@ -36,8 +38,23 @@ export default async function handler(req, res) {
 
   const dryRun = String(req.query?.dryRun || '') === '1' || req.body?.dryRun === true;
   const forceJobId = String(req.query?.jobId || req.body?.jobId || '').trim();
+  const fbJobId = String(req.query?.fbJobId || req.body?.fbJobId || '').trim();
 
   try {
+    if (fbJobId) {
+      const record = await loadPublicationByRefOrId({ id: fbJobId, ref: fbJobId });
+      if (!record) {
+        return res.status(404).json({ ok: false, error: 'Vacante no encontrada.' });
+      }
+      const forceFb = String(req.query?.force || '') === '1' || req.body?.force === true;
+      const fbResult = await publishDirectJobToFacebook(record, { force: forceFb });
+      return res.status(fbResult.ok || fbResult.skipped ? 200 : 502).json({
+        ok: Boolean(fbResult.ok),
+        jobId: record.id,
+        facebook: fbResult
+      });
+    }
+
     const result = await runRenewalLifecycleSweep({ dryRun, forceJobId });
     return res.status(200).json(result);
   } catch (err) {

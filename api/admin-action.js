@@ -8,7 +8,8 @@ import {
   rejectDirectPublicationInStorage,
   sendApprovalNotificationEmail,
   sendPaymentErrorNotificationEmail,
-  sendRejectedNotificationEmail
+  sendRejectedNotificationEmail,
+  publishDirectJobToFacebook
 } from './_publications.js';
 
 function renderAdminHtmlPage({ title, subtitle = '', tone = 'navy', bodyHtml }) {
@@ -227,8 +228,16 @@ export default async function handler(req, res) {
     }
 
     const { updated, savedTo } = await activateDirectPublicationInStorage(record);
-    const mailRes = await sendApprovalNotificationEmail(updated);
+    const [mailRes, fbRes] = await Promise.all([
+      sendApprovalNotificationEmail(updated),
+      publishDirectJobToFacebook(updated)
+    ]);
     const syncNote = savedTo.length > 0 ? savedTo.join(', ') : 'sin almacenamiento externo';
+    const fbNote = fbRes?.ok
+      ? (fbRes.skipped ? `Ya publicada anteriormente (${fbRes.postId || 'OK'})` : `Publicada en Facebook Vakania (ID ${fbRes.postId})`)
+      : fbRes?.skipped
+        ? 'Pendiente: falta configurar FACEBOOK_PAGE_ID y FACEBOOK_PAGE_ACCESS_TOKEN en Vercel'
+        : `No se pudo publicar (${fbRes?.error || 'error'})`;
 
     return res.status(200).send(
       renderAdminHtmlPage({
@@ -239,6 +248,7 @@ export default async function handler(req, res) {
           <p><strong>${escapeHtml(updated.title)}</strong> (${escapeHtml(updated.companyName)}) ya está activa en Vakania.</p>
           <div class="box">
             <p><strong>Correo de aprobación al cliente:</strong> ${mailRes?.ok ? `Enviado a ${escapeHtml(notifyEmail)}` : 'No se pudo enviar automáticamente'}</p>
+            <p><strong>Facebook Vakania:</strong> ${escapeHtml(fbNote)}</p>
             <p><strong>Almacenamiento actualizado:</strong> ${escapeHtml(syncNote)}</p>
           </div>
           <a href="${escapeHtml(directUrl)}" class="btn btn-green">Ver vacante publicada en Vakania →</a>

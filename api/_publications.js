@@ -1668,3 +1668,152 @@ export async function runRenewalLifecycleSweep({ dryRun = false, forceJobId = ''
 
   return summary;
 }
+
+export function getFacebookConfig() {
+  const pageId = String(process.env.FACEBOOK_PAGE_ID || '').trim();
+  const pageToken = String(process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '').trim();
+  const graphVersion = String(process.env.FACEBOOK_GRAPH_VERSION || 'v22.0').trim() || 'v22.0';
+  if (!pageId || !pageToken) return null;
+  return { pageId, pageToken, graphVersion };
+}
+
+export function buildFacebookJobPostPayload(record) {
+  const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
+  const planId = String(record.plan || '').toLowerCase();
+  const headline = (planId === 'featured' || record.isFeatured)
+    ? '⭐ VACANTE DESTACADA EN VAKANIA'
+    : planId === 'priority'
+      ? '📌 VACANTE PRIORITARIA EN VAKANIA'
+      : '📢 NUEVA VACANTE EN VAKANIA';
+
+  const title = String(record.title || 'Vacante laboral').trim();
+  const company = String(record.companyName || record.company || 'Empresa en Perú').trim();
+  const location = String(record.location || 'Perú').trim();
+  const modality = String(record.modality || 'Tiempo Completo').trim();
+  const salaryRaw = String(record.salary || '').trim();
+  const hasRealSalary = /S\/\s*\d|S\/\.\s*\d|\d+\s*(soles|PEN)/i.test(salaryRaw);
+  const salaryLine = hasRealSalary ? `💰 Sueldo: ${salaryRaw}` : '💰 Sueldo a convenir';
+
+  const maskedDesc = maskDirectContactInfo(record.description || '').text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' · ');
+  const summary = maskedDesc.length > 240 ? `${maskedDesc.slice(0, 237).trimEnd()}...` : maskedDesc;
+
+  const cleanTag = (raw) => String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '');
+  const locTag = cleanTag(location);
+  const hashtags = ['#EmpleosPeru', '#TrabajoPeru', '#Vakania', locTag ? `#${locTag}` : '']
+    .filter(Boolean)
+    .join(' ');
+
+  const lines = [
+    headline,
+    '',
+    `💼 Puesto: ${title}`,
+    `🏢 Empresa: ${company}`,
+    `📍 Ubicación: ${location} · ${modality}`,
+    salaryLine
+  ];
+  if (summary) {
+    lines.push('', `📋 ${summary}`);
+  }
+  lines.push(
+    '',
+    '✅ Postula gratis y revisa los requisitos completos aquí:',
+    `👉 ${directUrl}`,
+    '',
+    hashtags
+  );
+
+  return {
+    message: lines.join('\n'),
+    link: directUrl
+  };
+}
+
+export async function publishDirectJobToFacebook(record, { force = false } = {}) {
+  if (!record || !record.id) {
+    return { ok: false, skipped: true, reason: 'missing_record' };
+  }
+  if (record.status !== 'active') {
+    return { ok: false, skipped: true, reason: `status_${record.status || 'unknown'}` };
+  }
+  if (record.sourceType && record.sourceType !== 'direct') {
+    return { ok: false, skipped: true, reason: 'non_direct_source' };
+  }
+
+  const fb = getFacebookConfig();
+  if (!fb) {
+    return { ok: false, skipped: true, reason: 'missing_facebook_credentials' };
+  }
+
+  const kv = getUpstashConfig();
+  const lockKey = `vakania_fb_posted:${record.id}`;
+  if (!force) {
+    if (record.facebookPostId) {
+      return { ok: true, skipped: true, reason: 'already_posted', postId: record.facebookPostId };
+    }
+    if (kv) {
+      const existing = await upstashCmd(kv, 'GET', lockKey).catch(() => null);
+      if (existing) {
+        return { ok: true, skipped: true, reason: 'already_posted', postId: existing };
+      }
+    }
+  }
+
+  const payload = buildFacebookJobPostPayload(record);
+  const body = new URLSearchParams({
+    message: payload.message,
+    link: payload.link,
+    access_token: fb.pageToken
+  });
+
+  try {
+    const endpoint = `https://graph.facebook.com/${encodeURIComponent(fb.graphVersion)}/${encodeURIComponent(fb.pageId)}/feed`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data?.id) {
+      return {
+        ok: false,
+        status: res.status,
+        error: data?.error?.message || 'Error al publicar en Facebook Graph API.'
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    if (kv) {
+      await upstashCmd(kv, 'SET', lockKey, String(data.id)).catch(() => null);
+      const latestRaw = await upstashCmd(kv, 'GET', `vakania_pub:${record.id}`).catch(() => null);
+      const baseRec = latestRaw ? (() => { try { return JSON.parse(latestRaw); } catch { return record; } })() : record;
+      const updatedRec = {
+        ...baseRec,
+        facebookPostId: String(data.id),
+        facebookPostedAt: nowIso,
+        updatedAt: nowIso
+      };
+      await upstashCmd(kv, 'SET', `vakania_pub:${record.id}`, JSON.stringify(updatedRec)).catch(() => null);
+    }
+
+    return {
+      ok: true,
+      postId: String(data.id),
+      link: payload.link
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || 'Error de red publicando en Facebook.'
+    };
+  }
+}
