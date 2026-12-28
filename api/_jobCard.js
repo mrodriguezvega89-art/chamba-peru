@@ -1,6 +1,7 @@
 // Generador compartido de tarjetas PNG para vacantes (Facebook Feed 1080x1080 y Open Graph 1200x630)
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import satori from 'satori';
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
@@ -9,11 +10,20 @@ import { loadPublicationByRefOrId, maskDirectContactInfo } from './_publications
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+const require = createRequire(import.meta.url);
 
 let wasmReadyPromise = null;
 let cachedFonts = null;
 
-function resolveAssetPath(relativeFromRoot) {
+function resolveAssetPath(relativeFromRoot, moduleSpecifier = '') {
+  if (moduleSpecifier) {
+    try {
+      const resolved = require.resolve(moduleSpecifier);
+      if (fs.existsSync(resolved)) return resolved;
+    } catch {
+      // Continuar con rutas alternativas
+    }
+  }
   const candidates = [
     path.resolve(ROOT_DIR, relativeFromRoot),
     path.resolve(process.cwd(), relativeFromRoot)
@@ -26,21 +36,39 @@ function resolveAssetPath(relativeFromRoot) {
 
 async function ensureRendererReady() {
   if (!wasmReadyPromise) {
-    const wasmPath = resolveAssetPath('node_modules/@resvg/resvg-wasm/index_bg.wasm');
+    const wasmPath = resolveAssetPath(
+      'node_modules/@resvg/resvg-wasm/index_bg.wasm',
+      '@resvg/resvg-wasm/index_bg.wasm'
+    );
     const wasmBuffer = fs.readFileSync(wasmPath);
     wasmReadyPromise = initWasm(wasmBuffer);
   }
   await wasmReadyPromise;
 
   if (!cachedFonts) {
-    const loadFont = (weight) => fs.readFileSync(
-      resolveAssetPath(`node_modules/@fontsource/inter/files/inter-latin-${weight}-normal.woff`)
-    );
+    const fontFiles = {
+      400: resolveAssetPath(
+        'node_modules/@fontsource/inter/files/inter-latin-400-normal.woff',
+        '@fontsource/inter/files/inter-latin-400-normal.woff'
+      ),
+      600: resolveAssetPath(
+        'node_modules/@fontsource/inter/files/inter-latin-600-normal.woff',
+        '@fontsource/inter/files/inter-latin-600-normal.woff'
+      ),
+      700: resolveAssetPath(
+        'node_modules/@fontsource/inter/files/inter-latin-700-normal.woff',
+        '@fontsource/inter/files/inter-latin-700-normal.woff'
+      ),
+      800: resolveAssetPath(
+        'node_modules/@fontsource/inter/files/inter-latin-800-normal.woff',
+        '@fontsource/inter/files/inter-latin-800-normal.woff'
+      )
+    };
     cachedFonts = [
-      { name: 'Inter', data: loadFont(400), weight: 400, style: 'normal' },
-      { name: 'Inter', data: loadFont(600), weight: 600, style: 'normal' },
-      { name: 'Inter', data: loadFont(700), weight: 700, style: 'normal' },
-      { name: 'Inter', data: loadFont(800), weight: 800, style: 'normal' }
+      { name: 'Inter', data: fs.readFileSync(fontFiles[400]), weight: 400, style: 'normal' },
+      { name: 'Inter', data: fs.readFileSync(fontFiles[600]), weight: 600, style: 'normal' },
+      { name: 'Inter', data: fs.readFileSync(fontFiles[700]), weight: 700, style: 'normal' },
+      { name: 'Inter', data: fs.readFileSync(fontFiles[800]), weight: 800, style: 'normal' }
     ];
   }
   return cachedFonts;

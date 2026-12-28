@@ -3,6 +3,17 @@
   "installCommand": "npm install",
   "buildCommand": "npm --prefix web run build",
   "outputDirectory": "web/dist",
+  "functions": {
+    "api/job-card.js": {
+      "includeFiles": "node_modules/{@resvg/resvg-wasm/index_bg.wasm,@fontsource/inter/files/inter-latin-*-normal.woff}"
+    },
+    "api/admin-action.js": {
+      "includeFiles": "node_modules/{@resvg/resvg-wasm/index_bg.wasm,@fontsource/inter/files/inter-latin-*-normal.woff}"
+    },
+    "api/lifecycle-cron.js": {
+      "includeFiles": "node_modules/{@resvg/resvg-wasm/index_bg.wasm,@fontsource/inter/files/inter-latin-*-normal.woff}"
+    }
+  },
   "crons": [
     {
       "path": "/api/lifecycle-cron",
