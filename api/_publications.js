@@ -1513,7 +1513,9 @@ export async function runRenewalLifecycleSweep({ dryRun = false, forceJobId = ''
     checkedCount: records.length,
     sent: [],
     skipped: [],
-    expiredUpdated: []
+    expiredUpdated: [],
+    facebookPosted: [],
+    facebookErrors: []
   };
 
   for (const rec of records) {
@@ -1543,6 +1545,17 @@ export async function runRenewalLifecycleSweep({ dryRun = false, forceJobId = ''
       await markPublicationExpiredInStorage(rec);
       rec.status = 'expired';
       summary.expiredUpdated.push(rec.id);
+    }
+
+    // Respaldo automático: asegurar que toda vacante directa vigente quede publicada una vez en Facebook
+    if (rec.status === 'active' && !isPastExpiration && !dryRun) {
+      const fbSync = await publishDirectJobToFacebook(rec);
+      if (fbSync?.ok && !fbSync?.skipped) {
+        rec.facebookPostId = fbSync.postId;
+        summary.facebookPosted.push({ id: rec.id, postId: fbSync.postId });
+      } else if (fbSync && !fbSync.ok && !fbSync.skipped) {
+        summary.facebookErrors.push({ id: rec.id, error: fbSync.error || 'facebook_error' });
+      }
     }
 
     let stage = null;

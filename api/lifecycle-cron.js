@@ -48,6 +48,14 @@ export default async function handler(req, res) {
       }
       const forceFb = String(req.query?.force || '') === '1' || req.body?.force === true;
       const fbResult = await publishDirectJobToFacebook(record, { force: forceFb });
+      console.log('lifecycle-cron fbJobId:', JSON.stringify({
+        jobId: record.id,
+        ok: Boolean(fbResult.ok),
+        skipped: Boolean(fbResult.skipped),
+        reason: fbResult.reason || null,
+        postId: fbResult.postId || null,
+        error: fbResult.error || null
+      }));
       return res.status(fbResult.ok || fbResult.skipped ? 200 : 502).json({
         ok: Boolean(fbResult.ok),
         jobId: record.id,
@@ -56,6 +64,14 @@ export default async function handler(req, res) {
     }
 
     const result = await runRenewalLifecycleSweep({ dryRun, forceJobId });
+    console.log('lifecycle-cron sweep:', JSON.stringify({
+      ok: result.ok,
+      dryRun: result.dryRun,
+      checkedCount: result.checkedCount,
+      sentCount: result.sent?.length || 0,
+      facebookPosted: result.facebookPosted || [],
+      facebookErrors: result.facebookErrors || []
+    }));
     return res.status(200).json(result);
   } catch (err) {
     console.error('Error en lifecycle-cron:', err);
