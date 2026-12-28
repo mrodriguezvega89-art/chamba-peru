@@ -1694,7 +1694,7 @@ export function getFacebookConfig() {
 }
 
 export function buildFacebookJobPostPayload(record) {
-  const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
+  const directUrl = `https://vakania.com/vacante/${encodeURIComponent(record.id)}`;
   const planId = String(record.plan || '').toLowerCase();
   const planTag = (planId === 'featured' || record.isFeatured)
     ? '⭐ VACANTE DESTACADA'

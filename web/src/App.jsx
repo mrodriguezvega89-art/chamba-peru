@@ -1695,7 +1695,7 @@ export default function App() {
     });
   };
 
-  const getJobShareUrl = (job) => `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
+  const getJobShareUrl = (job) => `${window.location.origin}/vacante/${encodeURIComponent(job.id)}`;
 
   const handleCopyLink = (job) => {
     const shareableUrl = getJobShareUrl(job);
