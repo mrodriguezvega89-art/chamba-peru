@@ -1,6 +1,7 @@
 {
   "name": "chamba-peru",
   "private": true,
+  "type": "module",
   "workspaces": [
     "web"
   ],
@@ -9,5 +10,10 @@
     "build": "npm --prefix web run build",
     "dev": "npm --prefix web run dev",
     "preview": "npm --prefix web run preview"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.0.8",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "satori": "^0.67.1"
   }
 }

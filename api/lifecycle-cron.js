@@ -42,7 +42,7 @@ export default async function handler(req, res) {
 
   try {
     if (fbJobId) {
-      const record = await loadPublicationByRefOrId({ id: fbJobId, ref: fbJobId });
+      const { record } = await loadPublicationByRefOrId({ jobId: fbJobId, referenceCode: fbJobId });
       if (!record) {
         return res.status(404).json({ ok: false, error: 'Vacante no encontrada.' });
       }

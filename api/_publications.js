@@ -1547,12 +1547,15 @@ export async function runRenewalLifecycleSweep({ dryRun = false, forceJobId = ''
       summary.expiredUpdated.push(rec.id);
     }
 
-    // Respaldo automático: asegurar que toda vacante directa vigente quede publicada una vez en Facebook
+    // Respaldo automático: asegurar que toda vacante directa vigente quede publicada como flyer PNG en Facebook
     if (rec.status === 'active' && !isPastExpiration && !dryRun) {
-      const fbSync = await publishDirectJobToFacebook(rec);
+      const flyerKey = `vakania_fb_flyer_v2:${rec.id}`;
+      const alreadyFlyer = Boolean(rec.facebookPhotoFlyer) || (kv ? Boolean(await upstashCmd(kv, 'GET', flyerKey).catch(() => null)) : false);
+      const fbSync = await publishDirectJobToFacebook(rec, { force: !alreadyFlyer && Boolean(rec.facebookPostId) });
       if (fbSync?.ok && !fbSync?.skipped) {
         rec.facebookPostId = fbSync.postId;
-        summary.facebookPosted.push({ id: rec.id, postId: fbSync.postId });
+        rec.facebookPhotoFlyer = Boolean(fbSync.usedPhotoFlyer);
+        summary.facebookPosted.push({ id: rec.id, postId: fbSync.postId, usedPhotoFlyer: Boolean(fbSync.usedPhotoFlyer) });
       } else if (fbSync && !fbSync.ok && !fbSync.skipped) {
         summary.facebookErrors.push({ id: rec.id, error: fbSync.error || 'facebook_error' });
       }
@@ -1693,11 +1696,11 @@ export function getFacebookConfig() {
 export function buildFacebookJobPostPayload(record) {
   const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
   const planId = String(record.plan || '').toLowerCase();
-  const headline = (planId === 'featured' || record.isFeatured)
-    ? '⭐ VACANTE DESTACADA EN VAKANIA'
+  const planTag = (planId === 'featured' || record.isFeatured)
+    ? '⭐ VACANTE DESTACADA'
     : planId === 'priority'
-      ? '📌 VACANTE PRIORITARIA EN VAKANIA'
-      : '📢 NUEVA VACANTE EN VAKANIA';
+      ? '📌 VACANTE PRIORITARIA'
+      : '📢 SE BUSCA';
 
   const title = String(record.title || 'Vacante laboral').trim();
   const company = String(record.companyName || record.company || 'Empresa en Perú').trim();
@@ -1707,14 +1710,12 @@ export function buildFacebookJobPostPayload(record) {
   const hasRealSalary = /S\/\s*\d|S\/\.\s*\d|\d+\s*(soles|PEN)/i.test(salaryRaw);
   const salaryLine = hasRealSalary ? `💰 Sueldo: ${salaryRaw}` : '💰 Sueldo a convenir';
 
-  const maskedDesc = maskDirectContactInfo(record.description || '').text
+  const reqBullets = maskDirectContactInfo(record.requirements || '').text
     .replace(/\r/g, '')
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => line.trim().replace(/^[•*\-✓✔]+\s*/, '').trim())
     .filter(Boolean)
-    .slice(0, 3)
-    .join(' · ');
-  const summary = maskedDesc.length > 240 ? `${maskedDesc.slice(0, 237).trimEnd()}...` : maskedDesc;
+    .slice(0, 3);
 
   const cleanTag = (raw) => String(raw || '')
     .normalize('NFD')
@@ -1726,19 +1727,15 @@ export function buildFacebookJobPostPayload(record) {
     .join(' ');
 
   const lines = [
-    headline,
-    '',
-    `💼 Puesto: ${title}`,
-    `🏢 Empresa: ${company}`,
-    `📍 Ubicación: ${location} · ${modality}`,
-    salaryLine
+    `${planTag}: ${title} — ${location}`,
+    `🏢 ${company} · 🕒 ${modality} · ${salaryLine}`
   ];
-  if (summary) {
-    lines.push('', `📋 ${summary}`);
+  if (reqBullets.length > 0) {
+    lines.push('', '📋 Requisitos clave:', ...reqBullets.map((r) => `• ${r}`));
   }
   lines.push(
     '',
-    '✅ Postula gratis y revisa los requisitos completos aquí:',
+    '✅ Revisa el aviso completo y postula gratis directo en Vakania:',
     `👉 ${directUrl}`,
     '',
     hashtags
@@ -1781,22 +1778,43 @@ export async function publishDirectJobToFacebook(record, { force = false } = {})
   }
 
   const payload = buildFacebookJobPostPayload(record);
-  const body = new URLSearchParams({
-    message: payload.message,
-    link: payload.link,
-    access_token: fb.pageToken
-  });
+
+  let pngBuffer = null;
+  try {
+    const { renderJobCardPng } = await import('./_jobCard.js');
+    pngBuffer = await renderJobCardPng(record, { format: 'square' });
+  } catch (renderErr) {
+    console.warn('No se pudo renderizar flyer PNG, usando fallback link feed:', renderErr?.message || renderErr);
+  }
 
   try {
-    const endpoint = `https://graph.facebook.com/${encodeURIComponent(fb.graphVersion)}/${encodeURIComponent(fb.pageId)}/feed`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body
-    });
-    const data = await res.json().catch(() => ({}));
+    let endpoint;
+    let fetchOpts;
+    if (pngBuffer && pngBuffer.length > 0) {
+      const form = new FormData();
+      form.append('source', new Blob([pngBuffer], { type: 'image/png' }), `vakania-${record.id}.png`);
+      form.append('message', payload.message);
+      form.append('access_token', fb.pageToken);
+      endpoint = `https://graph.facebook.com/${encodeURIComponent(fb.graphVersion)}/${encodeURIComponent(fb.pageId)}/photos`;
+      fetchOpts = { method: 'POST', body: form };
+    } else {
+      endpoint = `https://graph.facebook.com/${encodeURIComponent(fb.graphVersion)}/${encodeURIComponent(fb.pageId)}/feed`;
+      fetchOpts = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          message: payload.message,
+          link: payload.link,
+          access_token: fb.pageToken
+        })
+      };
+    }
 
-    if (!res.ok || !data?.id) {
+    const res = await fetch(endpoint, fetchOpts);
+    const data = await res.json().catch(() => ({}));
+    const finalPostId = data?.post_id || data?.id || '';
+
+    if (!res.ok || !finalPostId) {
       return {
         ok: false,
         status: res.status,
@@ -1805,13 +1823,18 @@ export async function publishDirectJobToFacebook(record, { force = false } = {})
     }
 
     const nowIso = new Date().toISOString();
+    const usedPhotoFlyer = Boolean(pngBuffer && pngBuffer.length > 0);
     if (kv) {
-      await upstashCmd(kv, 'SET', lockKey, String(data.id)).catch(() => null);
+      await upstashCmd(kv, 'SET', lockKey, String(finalPostId)).catch(() => null);
+      if (usedPhotoFlyer) {
+        await upstashCmd(kv, 'SET', `vakania_fb_flyer_v2:${record.id}`, String(finalPostId)).catch(() => null);
+      }
       const latestRaw = await upstashCmd(kv, 'GET', `vakania_pub:${record.id}`).catch(() => null);
       const baseRec = latestRaw ? (() => { try { return JSON.parse(latestRaw); } catch { return record; } })() : record;
       const updatedRec = {
         ...baseRec,
-        facebookPostId: String(data.id),
+        facebookPostId: String(finalPostId),
+        facebookPhotoFlyer: usedPhotoFlyer,
         facebookPostedAt: nowIso,
         updatedAt: nowIso
       };
@@ -1820,8 +1843,9 @@ export async function publishDirectJobToFacebook(record, { force = false } = {})
 
     return {
       ok: true,
-      postId: String(data.id),
-      link: payload.link
+      postId: String(finalPostId),
+      link: payload.link,
+      usedPhotoFlyer
     };
   } catch (err) {
     return {

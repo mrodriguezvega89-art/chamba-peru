@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "installCommand": "npm --prefix web install",
+  "installCommand": "npm install",
   "buildCommand": "npm --prefix web run build",
   "outputDirectory": "web/dist",
   "crons": [
@@ -10,6 +10,33 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|WhatsApp|LinkedInBot|Twitterbot|TelegramBot|Slackbot|Discordbot).*"
+        },
+        {
+          "type": "query",
+          "key": "id",
+          "value": "(?<jobId>.*)"
+        }
+      ],
+      "destination": "/api/job-detail?ogId=$jobId"
+    },
+    {
+      "source": "/vacante/:jobId",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|WhatsApp|LinkedInBot|Twitterbot|TelegramBot|Slackbot|Discordbot).*"
+        }
+      ],
+      "destination": "/api/job-detail?ogId=:jobId"
+    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
