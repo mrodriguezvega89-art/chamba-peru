@@ -378,6 +378,14 @@ Este mensaje fue generado automaticamente a traves de Vakania - Bolsa de empleos
       sentAtPeru
     });
 
+    const kvForStats = cleanJobId ? getUpstashConfig() : null;
+    const incrementJobCvCounter = kvForStats
+      ? fetch(`${kvForStats.url}/incr/${encodeURIComponent(`vakania_job_cv_count:${cleanJobId}`)}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${kvForStats.token}` }
+        }).catch(() => null)
+      : Promise.resolve(null);
+
     const [savedSummary, applicantConfirmRes] = await Promise.all([
       wantsAlerts
         ? saveCandidateAlert(candidateProfile)
@@ -390,7 +398,8 @@ Este mensaje fue generado automaticamente a traves de Vakania - Bolsa de empleos
         subject: `Postulación enviada: ${cleanJobTitle} — Vakania`,
         htmlContent: confirmEmailPayload.htmlContent,
         textContent: confirmEmailPayload.textContent
-      }).catch(() => ({ ok: false }))
+      }).catch(() => ({ ok: false })),
+      incrementJobCvCounter
     ]);
 
     return res.status(200).json({

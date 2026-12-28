@@ -20,6 +20,8 @@ import {
   getPaymentInstructions,
   checkFreePlanUsage,
   persistDirectPublication,
+  loadPublicationByRefOrId,
+  verifyRenewalOfferToken,
   buildAdminStatusMailtos,
   buildAdminActionUrls,
   renderAdminQuickActionsHtml,
@@ -28,11 +30,76 @@ import {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido. Solo POST.' });
+
+  if (req.method === 'GET') {
+    const renewId = String(req.query?.renewId || req.query?.jobId || '').trim();
+    const ofertaToken = String(req.query?.oferta || req.query?.promo || '').trim();
+    if (!renewId) {
+      return res.status(400).json({ error: 'Se requiere renewId válido.' });
+    }
+    const { record } = await loadPublicationByRefOrId({ jobId: renewId });
+    if (!record) {
+      return res.status(404).json({ error: 'No encontramos la publicación solicitada.' });
+    }
+
+    let promoActive = false;
+    let promoExpired = false;
+    let promoPricePen = null;
+    let promoValidDay = null;
+    let promoMessage = '';
+    let tokenValid = false;
+
+    if (ofertaToken) {
+      const check = verifyRenewalOfferToken({ jobId: renewId, token: ofertaToken });
+      if (check.ok) {
+        tokenValid = true;
+        if (check.mode === 'promo4') {
+          promoActive = true;
+          promoPricePen = 4;
+          promoValidDay = check.validDay;
+          promoMessage = 'Oferta solo por hoy activa: Plan Básica rebajado de S/5 a S/4 PEN por 15 días.';
+        }
+      } else if (check.reason === 'promo_expired') {
+        promoExpired = true;
+        promoValidDay = check.validDay || null;
+        promoMessage = 'La oferta especial de S/4 aplicaba solo por el día indicado y ya expiró; puedes renovar hoy con el Plan Básica (S/5).';
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      tokenValid,
+      promoActive,
+      promoExpired,
+      promoPricePen,
+      promoValidDay,
+      promoMessage,
+      draft: {
+        jobId: record.id,
+        referenceCode: record.referenceCode || '',
+        companyName: record.companyName || record.company || '',
+        ruc: record.ruc || '',
+        companyEmail: record.companyEmail || record.employer_email || '',
+        communicationEmail: record.communicationEmail || record.companyEmail || '',
+        contactName: record.contactName || record.companyName || '',
+        contactPhone: record.contactPhone || '',
+        title: record.title || '',
+        location: record.location || 'Lima',
+        category: record.category || record.sector || 'Empresas Privadas Perú',
+        modality: record.modality || record.contract_type || 'Tiempo Completo',
+        salary: record.salary || '',
+        applicationUrl: /^mailto:/i.test(String(record.applicationUrl || '')) ? '' : (record.applicationUrl || ''),
+        description: record.description || '',
+        requirements: record.requirements || ''
+      }
+    });
+  }
+
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido. Solo GET o POST.' });
 
   try {
     const body = req.body || {};
@@ -55,10 +122,29 @@ export default async function handler(req, res) {
     const rawPlan = body.plan || body.planType || 'free';
     const rawPackRef = String(body.packReferenceCode || '').trim().toUpperCase();
     const parsedPackSlot = parseInt(body.packSlot, 10) || 1;
+    const rawRenewFromJobId = String(body.renewFromJobId || '').trim().slice(0, 80);
+    const rawRenewalToken = String(body.renewalOfferToken || '').trim().slice(0, 120);
 
     const planConfig = resolvePlan(rawPlan);
     if (!planConfig) {
       return res.status(400).json({ error: 'El plan seleccionado no es válido.' });
+    }
+
+    let promoPriceOverride = null;
+    let promoLabel = null;
+    let verifiedRenewFromJobId = rawRenewFromJobId || null;
+    if (rawRenewalToken && rawRenewFromJobId && planConfig.id === 'basic') {
+      const tokenCheck = verifyRenewalOfferToken({ jobId: rawRenewFromJobId, token: rawRenewalToken });
+      if (tokenCheck.ok && tokenCheck.mode === 'promo4') {
+        promoPriceOverride = 4;
+        promoLabel = 'Oferta solo por hoy S/4 · antes S/5';
+      } else if (tokenCheck.reason === 'promo_expired') {
+        return res.status(409).json({
+          error: 'Tu oferta especial de S/4 aplicaba solo por ese día y ya expiró. Elige Plan Básica (S/5) o Pack Reclutador (S/12) para renovar ahora.',
+          promoExpired: true,
+          suggestedPlan: 'basic'
+        });
+      }
     }
 
     const isPackFollowup =
@@ -259,7 +345,9 @@ export default async function handler(req, res) {
     // 2. Nace en "pending_review"
     // 5. Si plan gratis (o cupo adicional de un Pack ya asociado): permanece en "pending_review" para revisión editorial
     // 6. Si plan pagado (cupo 1): cambia a "pending_payment" y no se activa hasta confirmar pago
-    const effectivePricePen = isPackFollowup ? 0 : planConfig.pricePen;
+    const effectivePricePen = isPackFollowup
+      ? 0
+      : (promoPriceOverride !== null ? promoPriceOverride : planConfig.pricePen);
     const nextStatus = (planConfig.id === 'free' || isPackFollowup) ? 'pending_review' : 'pending_payment';
     const previewDates = computeLifecycleDates(planConfig, now);
     const baseReferenceCode = `VK-${generatedId.slice(0, 8).toUpperCase()}`;
@@ -288,6 +376,9 @@ export default async function handler(req, res) {
       closingDate: parsedClosingIso,
 
       plan: planConfig.id,
+      customPricePen: promoPriceOverride !== null ? promoPriceOverride : null,
+      promoLabel: promoLabel || null,
+      renewedFromJobId: verifiedRenewFromJobId,
       packReferenceCode: packGroupCode,
       packSlot: effectivePackSlot,
       status: nextStatus,
@@ -336,7 +427,7 @@ export default async function handler(req, res) {
     const adminEmail = process.env.ADMIN_EMAIL || 'contacto@vakania.com';
     const sentAt = now.toLocaleString('es-PE', { timeZone: 'America/Lima' });
     const paymentInstructions = effectivePricePen > 0
-      ? getPaymentInstructions(planConfig, referenceCode)
+      ? getPaymentInstructions(planConfig, referenceCode, effectivePricePen)
       : null;
 
     const resumeUrl = effectivePricePen > 0
@@ -370,9 +461,11 @@ export default async function handler(req, res) {
 
     const planSummaryHeader = isPackFollowup
       ? `Vacante ${effectivePackSlot}/3 de Pack Reclutador ${rawPackRef} (pago único S/12 asociado) · Estado: ${nextStatus}`
-      : planConfig.id === 'recruiter'
-        ? `Plan: ${planConfig.label} 1/3 (S/${effectivePricePen}) · Estado: ${nextStatus}`
-        : `Plan: ${planConfig.label} (S/${effectivePricePen}) · Estado: ${nextStatus}`;
+      : promoLabel
+        ? `Renovación ${planConfig.label} (${promoLabel} · S/${effectivePricePen}) · Estado: ${nextStatus}`
+        : planConfig.id === 'recruiter'
+          ? `Plan: ${planConfig.label} 1/3 (S/${effectivePricePen}) · Estado: ${nextStatus}`
+          : `Plan: ${planConfig.label} (S/${effectivePricePen}) · Estado: ${nextStatus}`;
 
     const htmlContent = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 660px; margin: 0 auto; border: 1px solid #dce4ef; border-radius: 14px; overflow: hidden; background: #ffffff;">
@@ -432,7 +525,7 @@ export default async function handler(req, res) {
 
     const adminSubject = isPackFollowup
       ? `${riskTitleTag ? riskTitleTag + ' ' : ''}[PACK ${effectivePackSlot}/3 · ${rawPackRef}] ${cleanTitle} - ${cleanCompany}`
-      : `${riskTitleTag ? riskTitleTag + ' ' : ''}[${nextStatus.toUpperCase()}] ${cleanTitle} - ${cleanCompany} (${planConfig.label} S/${effectivePricePen})`;
+      : `${riskTitleTag ? riskTitleTag + ' ' : ''}[${nextStatus.toUpperCase()}${verifiedRenewFromJobId ? ' · RENOVACIÓN' : ''}] ${cleanTitle} - ${cleanCompany} (${planConfig.label}${promoLabel ? ' Oferta' : ''} S/${effectivePricePen})`;
 
     const brevoRes = await sendViaBrevo({
       toEmail: adminEmail,

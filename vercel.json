@@ -3,6 +3,12 @@
   "installCommand": "npm --prefix web install",
   "buildCommand": "npm --prefix web run build",
   "outputDirectory": "web/dist",
+  "crons": [
+    {
+      "path": "/api/lifecycle-cron",
+      "schedule": "0 13 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/).*)",

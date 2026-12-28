@@ -418,7 +418,8 @@ const parseInitialUrlState = () => {
     quickFilter: 'all',
     id: null,
     pendingPayment: null,
-    continueDraft: null
+    continueDraft: null,
+    renewDraft: null
   };
   try {
     if (typeof window === 'undefined') return defaults;
@@ -443,7 +444,17 @@ const parseInitialUrlState = () => {
         }
       : null;
 
-    const urlContinue = !urlPago && params.get('continuar') === '1';
+    const renewDraft = !urlPago && params.get('renovar') === '1' && params.get('jobId')?.trim()
+      ? {
+          jobId: params.get('jobId').trim(),
+          planId: ['basic', 'priority', 'featured', 'recruiter'].includes(params.get('plan')?.trim() || '')
+            ? params.get('plan').trim()
+            : 'basic',
+          offerToken: params.get('oferta')?.trim() || params.get('promo')?.trim() || ''
+        }
+      : null;
+
+    const urlContinue = !urlPago && !renewDraft && params.get('continuar') === '1';
     const requestedContinuePlan = params.get('plan')?.trim() || 'basic';
     const validContinuePlan = ['free', 'basic', 'priority', 'featured', 'recruiter'].includes(requestedContinuePlan)
       ? requestedContinuePlan
@@ -502,7 +513,7 @@ const parseInitialUrlState = () => {
       quickFilter = 'remote';
     }
 
-    return { q, sector, location, includePublic, quickFilter, id: urlId, pendingPayment, continueDraft };
+    return { q, sector, location, includePublic, quickFilter, id: urlId, pendingPayment, continueDraft, renewDraft };
   } catch {
     return defaults;
   }
@@ -798,7 +809,7 @@ export default function App() {
   });
 
   const [showPublishModal, setShowPublishModal] = useState(
-    Boolean(initialUrlState.pendingPayment || initialUrlState.continueDraft)
+    Boolean(initialUrlState.pendingPayment || initialUrlState.continueDraft || initialUrlState.renewDraft)
   );
   const [legalModal, setLegalModal] = useState(null); // 'privacy' | 'terms' | null
   const [freeClaimedOnDevice, setFreeClaimedOnDevice] = useState(() => Boolean(getLocalFreeClaim()));
@@ -845,8 +856,17 @@ export default function App() {
   });
 
   const [planType, setPlanType] = useState(
-    () => initialUrlState.pendingPayment?.planId || initialUrlState.continueDraft?.planId || 'free'
+    () => initialUrlState.pendingPayment?.planId || initialUrlState.renewDraft?.planId || initialUrlState.continueDraft?.planId || 'free'
   );
+  const [renewalOfferMeta, setRenewalOfferMeta] = useState(() => ({
+    jobId: initialUrlState.renewDraft?.jobId || '',
+    offerToken: initialUrlState.renewDraft?.offerToken || '',
+    promoActive: false,
+    promoExpired: false,
+    promoPricePen: null,
+    promoMessage: '',
+    loading: Boolean(initialUrlState.renewDraft?.jobId)
+  }));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(Boolean(initialUrlState.pendingPayment));
   const [pubResult, setPubResult] = useState(() => (initialUrlState.pendingPayment ? {
@@ -1049,7 +1069,8 @@ export default function App() {
       const modalParams = [
         'pago', 'monto', 'plan', 'empresa', 'cargo', 'correo', 'comm',
         'continuar', 'comunicacion', 'ubicacion', 'sector', 'modalidad',
-        'sueldo', 'web', 'cierre', 'desc', 'req'
+        'sueldo', 'web', 'cierre', 'desc', 'req',
+        'renovar', 'jobId', 'oferta', 'promo'
       ];
       if (!modalParams.some((k) => p.has(k))) return;
       modalParams.forEach((k) => p.delete(k));
@@ -1119,7 +1140,93 @@ export default function App() {
     if (selectedPlan === 'free' && localFreeUsed) {
       showToast('Este dispositivo ya usó su publicación gratuita. Seleccionamos Plan Básica (S/5).');
     }
+    setRenewalOfferMeta({
+      jobId: '',
+      offerToken: '',
+      promoActive: false,
+      promoExpired: false,
+      promoPricePen: null,
+      promoMessage: '',
+      loading: false
+    });
   };
+
+  // Cargar datos prellenados y validar oferta S/4 cuando se abre desde correo automático de renovación
+  useEffect(() => {
+    const rd = initialUrlState.renewDraft;
+    if (!rd?.jobId) return;
+    let cancelled = false;
+
+    const loadRenewalDraft = async () => {
+      try {
+        const qs = new URLSearchParams({ renewId: rd.jobId });
+        if (rd.offerToken) qs.set('oferta', rd.offerToken);
+        const res = await fetch(`/api/publish-job?${qs.toString()}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (!res.ok || !data?.draft) {
+          setRenewalOfferMeta((prev) => ({
+            ...prev,
+            loading: false,
+            promoMessage: data?.error || 'No se pudo cargar automáticamente el borrador previo; puedes completarlo aquí.'
+          }));
+          return;
+        }
+
+        const d = data.draft;
+        setPubForm((prev) => ({
+          ...prev,
+          companyName: d.companyName || prev.companyName,
+          ruc: d.ruc || prev.ruc,
+          companyEmail: d.companyEmail || prev.companyEmail,
+          communicationEmail: (d.communicationEmail && d.communicationEmail !== d.companyEmail) ? d.communicationEmail : prev.communicationEmail,
+          contactName: d.contactName || prev.contactName,
+          contactPhone: d.contactPhone || prev.contactPhone,
+          title: d.title || prev.title,
+          location: d.location || prev.location,
+          category: d.category || prev.category,
+          modality: d.modality || prev.modality,
+          salary: d.salary || prev.salary,
+          applicationUrl: d.applicationUrl || prev.applicationUrl,
+          description: maskDirectContactText(d.description || prev.description),
+          requirements: maskDirectContactText(d.requirements || prev.requirements),
+          closingDate: getDefaultClosingDate(rd.planId || 'basic')
+        }));
+
+        if (d.salary || d.applicationUrl || d.ruc || d.contactPhone) {
+          setShowExtraPubFields(true);
+        }
+
+        setRenewalOfferMeta({
+          jobId: rd.jobId,
+          offerToken: rd.offerToken,
+          promoActive: Boolean(data.promoActive),
+          promoExpired: Boolean(data.promoExpired),
+          promoPricePen: data.promoPricePen || null,
+          promoMessage: data.promoMessage || '',
+          loading: false
+        });
+
+        if (data.promoActive && data.promoPricePen === 4) {
+          showToast('Oferta solo por hoy activa: renueva por S/4 (antes S/5).');
+        } else if (data.promoExpired) {
+          showToast('La oferta de S/4 expiró; puedes renovar hoy desde S/5.');
+        } else {
+          showToast('Datos de tu vacante cargados listos para renovar.');
+        }
+      } catch {
+        if (!cancelled) {
+          setRenewalOfferMeta((prev) => ({ ...prev, loading: false }));
+        }
+      }
+    };
+
+    loadRenewalDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialUrlState]);
 
   // Analítica silenciosa de visitas y clics (/api/metrics)
   useEffect(() => {
@@ -1367,7 +1474,7 @@ export default function App() {
           highlightedJobId === base.id;
         if (matchesInitial) {
           const currentSearch = window.location.search || '';
-          const initialCanonical = currentSearch && !searchTerm && !base.pendingPayment && !base.continueDraft
+          const initialCanonical = currentSearch && !searchTerm && !base.pendingPayment && !base.continueDraft && !base.renewDraft
             ? `https://vakania.com/${currentSearch}`
             : 'https://vakania.com/';
           updateCanonical(initialCanonical);
@@ -3140,6 +3247,15 @@ export default function App() {
           setProofSuccess(false);
           setProofError('');
           setCopiedRef(false);
+          setRenewalOfferMeta({
+            jobId: '',
+            offerToken: '',
+            promoActive: false,
+            promoExpired: false,
+            promoPricePen: null,
+            promoMessage: '',
+            loading: false
+          });
           setPubForm(createEmptyPubForm('free'));
         };
 
@@ -3161,6 +3277,15 @@ export default function App() {
           setProofError('');
           setCopiedRef(false);
           setPlanType('free');
+          setRenewalOfferMeta({
+            jobId: '',
+            offerToken: '',
+            promoActive: false,
+            promoExpired: false,
+            promoPricePen: null,
+            promoMessage: '',
+            loading: false
+          });
           setPubForm(createEmptyPubForm('free'));
         };
 
@@ -3370,6 +3495,8 @@ export default function App() {
             requirements: trimmedReq,
             closingDate: effectiveClosingDate,
             plan: planType,
+            renewFromJobId: renewalOfferMeta.jobId || undefined,
+            renewalOfferToken: renewalOfferMeta.offerToken || undefined,
             legalConsentAccepted: true,
             clientMeta: getClientMeta()
           };
@@ -3778,7 +3905,7 @@ export default function App() {
                     <p className="text-xs leading-relaxed">
                       <strong>Empresa:</strong> {pubForm.companyName} · <strong>Cargo:</strong> {pubForm.title}
                       <br />
-                      <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({selectedPlanObj.price})
+                      <strong>Plan elegido:</strong> {pubResult?.plan?.label || selectedPlanObj.name} ({pubResult?.publication?.promoLabel ? pubResult.publication.promoLabel : pubResult?.amountPen != null ? `S/${pubResult.amountPen}` : selectedPlanObj.price})
                     </p>
                     {pubResult?.status === 'pending_payment' ? (
                       <div className="space-y-3">
@@ -4060,6 +4187,7 @@ export default function App() {
                     {PUBLISH_PLANS.map((plan) => {
                       const active = planType === plan.id;
                       const isFreeBlocked = plan.id === 'free' && freeClaimedOnDevice;
+                      const hasPromo4OnBasic = plan.id === 'basic' && renewalOfferMeta.promoActive && renewalOfferMeta.promoPricePen === 4;
                       return (
                         <article
                           key={plan.id}
@@ -4073,8 +4201,15 @@ export default function App() {
                             selectPlanType(plan.id);
                           }}
                         >
-                          <span>{plan.name}</span>
-                          <strong>{plan.price}</strong>
+                          <span>{plan.name}{hasPromo4OnBasic ? ' · Solo hoy -20%' : ''}</span>
+                          <strong>
+                            {hasPromo4OnBasic ? (
+                              <>
+                                <span className="line-through text-sm text-[#94a3b8] font-semibold mr-1.5">{plan.price}</span>
+                                <span className="text-[#0b6b5c]">S/4</span>
+                              </>
+                            ) : plan.price}
+                          </strong>
                           <p className="!flex-none !mb-1 font-semibold text-[#12213f]">{plan.duration}</p>
                           <ul className="flex-1 w-full space-y-1 my-2 p-0 list-none text-left text-[11px] leading-snug text-[#4f5f79]">
                             {plan.highlights.map((item) => (
@@ -4109,10 +4244,10 @@ export default function App() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0b6b5c] text-white">
-                          Plan seleccionado
+                          {planType === 'basic' && renewalOfferMeta.promoActive ? 'Oferta solo por hoy' : 'Plan seleccionado'}
                         </span>
                         <strong className="text-sm font-extrabold text-[#12213f]">
-                          {selectedPlanObj.name} · {selectedPlanObj.price} ({selectedPlanObj.duration})
+                          {selectedPlanObj.name} · {planType === 'basic' && renewalOfferMeta.promoActive ? 'S/4 (antes S/5)' : selectedPlanObj.price} ({selectedPlanObj.duration})
                         </strong>
                       </div>
                     </div>
@@ -4131,6 +4266,31 @@ export default function App() {
                       La prioridad se aplica dentro de la categoría y ubicación seleccionadas. Las convocatorias oficiales y vacantes provenientes de fuentes externas conservan su fuente visible.
                     </p>
                   </div>
+
+                  {renewalOfferMeta.loading && (
+                    <div className="p-3 rounded-xl bg-[#f0f9f6] border border-[#b8dfd5] text-[#0b4f44] text-xs font-semibold flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>Cargando datos de tu vacante para renovar en un clic...</span>
+                    </div>
+                  )}
+
+                  {!renewalOfferMeta.loading && renewalOfferMeta.promoActive && (
+                    <div className="p-3 rounded-xl bg-[#e8f6f2] border border-[#0b6b5c] text-[#0b4f44] text-xs font-semibold">
+                      🎁 <strong>Oferta solo por hoy activa:</strong> renueva tu vacante con el Plan Básica por <strong>S/4 PEN</strong> (antes S/5) durante 15 días. Tus datos ya están cargados; solo pulsa <strong>Renovar por S/4</strong>.
+                    </div>
+                  )}
+
+                  {!renewalOfferMeta.loading && renewalOfferMeta.promoExpired && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                      {renewalOfferMeta.promoMessage}
+                    </div>
+                  )}
+
+                  {!renewalOfferMeta.loading && !renewalOfferMeta.promoActive && !renewalOfferMeta.promoExpired && renewalOfferMeta.jobId && (
+                    <div className="p-3 rounded-xl bg-[#f0f9f6] border border-[#9ad4c7] text-[#0b4f44] text-xs font-semibold">
+                      Datos de tu vacante anterior cargados automáticamente. Revisa o ajusta lo necesario y pulsa <strong>Enviar publicación</strong> para renovar.
+                    </div>
+                  )}
 
                   {initialUrlState.continueDraft && (
                     <div className="p-3 rounded-xl bg-[#e8f6f2] border border-[#9ad4c7] text-[#0b4f44] text-xs font-semibold">
@@ -4364,9 +4524,11 @@ export default function App() {
                           <small className="text-xs text-[#60708c]">
                             {planType === 'free'
                               ? 'Plan gratis (1 vez por RUC/dominio corporativo): entra en revisión editorial.'
-                              : planType === 'recruiter'
-                                ? 'Pack reclutador (S/12 · 3 vacantes a S/4 c/u): envía aquí tu 1.ª vacante para generar tu código y luego carga las otras 2 sin pagar extra.'
-                                : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
+                              : planType === 'basic' && renewalOfferMeta.promoActive
+                                ? 'Oferta solo por hoy: Plan Básica por S/4 (antes S/5 · 15 días) · Queda pendiente de confirmación de pago Yape.'
+                                : planType === 'recruiter'
+                                  ? 'Pack reclutador (S/12 · 3 vacantes a S/4 c/u): envía aquí tu 1.ª vacante para generar tu código y luego carga las otras 2 sin pagar extra.'
+                                  : `Plan seleccionado: ${selectedPlanObj.name} (${selectedPlanObj.price}) · Queda pendiente de confirmación de pago antes de activarse.`}
                           </small>
                           <button
                             type="submit"
@@ -4374,7 +4536,13 @@ export default function App() {
                             className="vk-button vk-button-primary shrink-0"
                           >
                             {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                            <span>{isSubmitting ? 'Enviando...' : 'Enviar publicación'}</span>
+                            <span>
+                              {isSubmitting
+                                ? 'Enviando...'
+                                : planType === 'basic' && renewalOfferMeta.promoActive
+                                  ? 'Renovar por S/4'
+                                  : 'Enviar publicación'}
+                            </span>
                           </button>
                         </div>
 

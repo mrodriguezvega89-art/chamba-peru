@@ -153,7 +153,10 @@ export function hasConfiguredPaymentGateway() {
   );
 }
 
-export function getPaymentInstructions(planConfig, referenceCode) {
+export function getPaymentInstructions(planConfig, referenceCode, overridePricePen = null) {
+  const finalAmountPen = Number.isFinite(Number(overridePricePen)) && overridePricePen !== null
+    ? Number(overridePricePen)
+    : planConfig.pricePen;
   const yapeNumber = process.env.PAYMENT_YAPE_NUMBER || process.env.VITE_PAYMENT_YAPE_NUMBER || '';
   const plinNumber = process.env.PAYMENT_PLIN_NUMBER || process.env.VITE_PAYMENT_PLIN_NUMBER || '';
   const holderName = process.env.PAYMENT_HOLDER_NAME || process.env.VITE_PAYMENT_HOLDER_NAME || 'Michel E. Rodriguez V.';
@@ -164,7 +167,7 @@ export function getPaymentInstructions(planConfig, referenceCode) {
   return {
     gatewayConfigured: hasConfiguredPaymentGateway(),
     currency: 'PEN',
-    amountPen: planConfig.pricePen,
+    amountPen: finalAmountPen,
     referenceCode,
     channelsConfigured: Boolean(qrImageUrl || yapeNumber || plinNumber),
     qrImageUrl: qrImageUrl || null,
@@ -173,7 +176,7 @@ export function getPaymentInstructions(planConfig, referenceCode) {
     holderName,
     contactEmail,
     whatsappNumber: whatsappNumber || null,
-    instructionsText: `Escanea el QR de Yape (titular ${holderName}) por S/${planConfig.pricePen} indicando el código ${referenceCode} y envía la constancia al correo ${contactEmail}. Tu vacante se activará tras validar el abono y completar la revisión editorial.`
+    instructionsText: `Escanea el QR de Yape (titular ${holderName}) por S/${finalAmountPen} indicando el código ${referenceCode} y envía la constancia al correo ${contactEmail}. Tu vacante se activará tras validar el abono y completar la revisión editorial.`
   };
 }
 
@@ -997,13 +1000,16 @@ export async function sendApprovalNotificationEmail(record) {
   const toEmail = record.communicationEmail || record.companyEmail;
   if (!toEmail) return { ok: false, reason: 'missing_email' };
   const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
-  const planText = `${planConfig.label}${planConfig.pricePen ? ` (S/${planConfig.pricePen})` : ' (Gratis)'}`;
+  const effectivePricePen = Number.isFinite(Number(record.customPricePen))
+    ? Number(record.customPricePen)
+    : planConfig.pricePen;
+  const planText = `${planConfig.label}${record.promoLabel ? ` (${record.promoLabel})` : ''}${effectivePricePen ? ` (S/${effectivePricePen})` : ' (Gratis)'}`;
   const startDate = (record.publishedAt || new Date().toISOString()).slice(0, 10);
   const endDate = (record.closingDate || record.expiresAt || '').slice(0, 10);
   const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
   const channel = String(record.applicationUrl || record.companyEmail || toEmail).replace(/^mailto:/i, '').split('?')[0];
   const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
-  const isPaid = planConfig.pricePen > 0;
+  const isPaid = effectivePricePen > 0;
 
   const subject = isPaid
     ? `Pago aprobado y vacante publicada en Vakania (${ref}) — ${record.title}`
@@ -1064,8 +1070,11 @@ export async function sendPaymentErrorNotificationEmail(record) {
   const toEmail = record.communicationEmail || record.companyEmail;
   if (!toEmail) return { ok: false, reason: 'missing_email' };
   const planConfig = resolvePlan(record.plan) || PLAN_CATALOG.basic;
+  const effectivePricePen = Number.isFinite(Number(record.customPricePen))
+    ? Number(record.customPricePen)
+    : planConfig.pricePen;
   const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
-  const resumeUrl = `https://vakania.com/?pago=${encodeURIComponent(ref)}&monto=${planConfig.pricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(record.companyName || '')}&cargo=${encodeURIComponent(record.title || '')}&correo=${encodeURIComponent(record.companyEmail || toEmail)}&comm=${encodeURIComponent(toEmail)}`;
+  const resumeUrl = `https://vakania.com/?pago=${encodeURIComponent(ref)}&monto=${effectivePricePen}&plan=${encodeURIComponent(planConfig.id)}&empresa=${encodeURIComponent(record.companyName || '')}&cargo=${encodeURIComponent(record.title || '')}&correo=${encodeURIComponent(record.companyEmail || toEmail)}&comm=${encodeURIComponent(toEmail)}`;
 
   const htmlContent = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #fecaca;border-radius:14px;overflow:hidden;background:#ffffff;">
@@ -1074,7 +1083,7 @@ export async function sendPaymentErrorNotificationEmail(record) {
       </div>
       <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
         <p>Hola equipo de <strong>${escapeHtml(record.companyName || 'su empresa')}</strong>,</p>
-        <p>Revisamos la constancia enviada para <strong>${escapeHtml(record.title)}</strong> (código <strong>${escapeHtml(ref)}</strong> · S/${planConfig.pricePen} PEN), pero no pudimos confirmar el ingreso en nuestra cuenta Yape.</p>
+        <p>Revisamos la constancia enviada para <strong>${escapeHtml(record.title)}</strong> (código <strong>${escapeHtml(ref)}</strong> · S/${effectivePricePen} PEN), pero no pudimos confirmar el ingreso en nuestra cuenta Yape.</p>
         <p>Por favor verifica que el abono esté realizado a nombre de <strong>Michel E. Rodriguez V.</strong> y vuelve a subir la captura real desde este enlace:</p>
         <div style="text-align:center;margin:18px 0;">
           <a href="${escapeHtml(resumeUrl)}" style="display:inline-block;background:#102a4c;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:10px;">
@@ -1088,7 +1097,7 @@ export async function sendPaymentErrorNotificationEmail(record) {
 
   const textContent = [
     `Hola equipo de ${record.companyName || 'su empresa'}:`,
-    `No pudimos confirmar el abono Yape de "${record.title}" (${ref} · S/${planConfig.pricePen} PEN).`,
+    `No pudimos confirmar el abono Yape de "${record.title}" (${ref} · S/${effectivePricePen} PEN).`,
     `Vuelve a subir tu comprobante correcto aquí: ${resumeUrl}`,
     `Consultas: contacto@vakania.com`
   ].join('\n');
@@ -1144,4 +1153,518 @@ export function maskDirectContactInfo(value) {
     .replace(PERU_LANDLINE_REGEX, (m) => toAsterisks(m));
 
   return { text: next, redacted: next !== original };
+}
+
+export function toLimaDateStr(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(d);
+}
+
+export function formatLimaDateHuman(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  if (!m) return String(ymd || '');
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const idx = Math.max(0, Math.min(11, parseInt(m[2], 10) - 1));
+  return `${parseInt(m[3], 10)} ${months[idx]} ${m[1]}`;
+}
+
+export function diffLimaCalendarDays(targetYmd, baseYmd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetYmd || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(baseYmd || ''))) {
+    return null;
+  }
+  const t = Date.parse(`${targetYmd}T12:00:00Z`);
+  const b = Date.parse(`${baseYmd}T12:00:00Z`);
+  return Math.round((t - b) / 86400000);
+}
+
+export function addLimaCalendarDays(ymd, days) {
+  const t = Date.parse(`${ymd}T12:00:00Z`);
+  if (Number.isNaN(t)) return ymd;
+  return new Date(t + days * 86400000).toISOString().slice(0, 10);
+}
+
+export function signRenewalOfferToken({ jobId, mode = 'renew5', pricePen = 5, validDay }) {
+  const secret = getAdminActionSecret();
+  if (!secret || !jobId || !validDay) return '';
+  const payload = `renew|${String(jobId).trim()}|${String(mode)}|${Number(pricePen)}|${String(validDay)}`;
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex').slice(0, 32);
+  return `${mode}.${Number(pricePen)}.${validDay}.${sig}`;
+}
+
+export function verifyRenewalOfferToken({ jobId, token }) {
+  const secret = getAdminActionSecret();
+  const cleanId = String(jobId || '').trim();
+  const rawToken = String(token || '').trim();
+  if (!secret || !cleanId || !rawToken) return { ok: false, reason: 'missing_token' };
+
+  const parts = rawToken.split('.');
+  if (parts.length !== 4) return { ok: false, reason: 'malformed_token' };
+  const [mode, priceStr, validDay, sig] = parts;
+  const pricePen = Number(priceStr);
+  if (!['renew5', 'promo4'].includes(mode)) return { ok: false, reason: 'invalid_mode' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validDay)) return { ok: false, reason: 'invalid_date' };
+  if ((mode === 'promo4' && pricePen !== 4) || (mode === 'renew5' && pricePen !== 5)) {
+    return { ok: false, reason: 'invalid_price' };
+  }
+
+  const payload = `renew|${cleanId}|${mode}|${pricePen}|${validDay}`;
+  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('hex').slice(0, 32);
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+
+  const todayLima = toLimaDateStr(new Date());
+  if (mode === 'promo4') {
+    if (todayLima !== validDay) {
+      return { ok: false, reason: 'promo_expired', mode, pricePen, validDay, todayLima };
+    }
+  } else if (todayLima > validDay) {
+    return { ok: false, reason: 'token_expired', mode, pricePen, validDay, todayLima };
+  }
+
+  return { ok: true, mode, pricePen, validDay, todayLima };
+}
+
+function normalizeCompanyToken(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(?:s\.?\s*a\.?\s*c\.?|s\.?\s*a\.?\s*a\.?|s\.?\s*a\.?|e\.?\s*i\.?\s*r\.?\s*l\.?|s\.?\s*r\.?\s*l\.?)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export async function listAllDirectPublicationsForLifecycle() {
+  const kv = getUpstashConfig();
+  if (kv) {
+    try {
+      const [activeIds, pendingIds, expiredIds] = await Promise.all([
+        upstashCmd(kv, 'SMEMBERS', 'vakania_active_direct_ids'),
+        upstashCmd(kv, 'SMEMBERS', 'vakania_pending_ids'),
+        upstashCmd(kv, 'SMEMBERS', 'vakania_expired_direct_ids')
+      ]);
+      const idSet = new Set([
+        ...(Array.isArray(activeIds) ? activeIds : []),
+        ...(Array.isArray(pendingIds) ? pendingIds : []),
+        ...(Array.isArray(expiredIds) ? expiredIds : [])
+      ].filter(Boolean));
+      if (idSet.size > 0) {
+        const keys = [...idSet].map((id) => `vakania_pub:${id}`);
+        const rawList = await upstashCmd(kv, 'MGET', ...keys);
+        const records = [];
+        for (const item of rawList || []) {
+          if (!item) continue;
+          const rec = typeof item === 'string' ? JSON.parse(item) : item;
+          if (rec && rec.id) records.push(rec);
+        }
+        return { records, backend: 'upstash' };
+      }
+      return { records: [], backend: 'upstash' };
+    } catch {
+      // Continuar a Supabase
+    }
+  }
+
+  const sb = getSupabaseConfig();
+  if (sb) {
+    try {
+      const res = await fetch(`${sb.url}/rest/v1/direct_publications?order=created_at.desc&limit=200`, {
+        headers: { apikey: sb.key, Authorization: `Bearer ${sb.key}` }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        return { records: (rows || []).map(mapSupabaseRowToRecord).filter(Boolean), backend: 'supabase' };
+      }
+    } catch {
+      // Sin almacenamiento remoto
+    }
+  }
+  return { records: [], backend: 'none' };
+}
+
+export function findCompanyFollowupPublication(targetJob, allRecords) {
+  if (!targetJob || !Array.isArray(allRecords)) return null;
+  const targetRuc = normalizeRuc(targetJob.ruc);
+  const targetEmails = new Set(
+    [targetJob.companyEmail, targetJob.communicationEmail, targetJob.employer_email]
+      .map((e) => String(e || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const targetDomains = new Set(
+    [...targetEmails].map((e) => extractEmailDomain(e)).filter((d) => isCorporateEmailDomain(d))
+  );
+  const targetCompanyNorm = normalizeCompanyToken(targetJob.companyName || targetJob.company);
+  const targetCreatedMs = Date.parse(targetJob.createdAt || targetJob.publishedAt || '') || 0;
+  const followStatuses = new Set(['active', 'pending_payment', 'pending_review']);
+
+  for (const other of allRecords) {
+    if (!other || other.id === targetJob.id) continue;
+    if (!followStatuses.has(other.status)) continue;
+
+    const otherRuc = normalizeRuc(other.ruc);
+    const otherEmails = [other.companyEmail, other.communicationEmail, other.employer_email]
+      .map((e) => String(e || '').trim().toLowerCase())
+      .filter(Boolean);
+    const otherDomains = otherEmails.map((e) => extractEmailDomain(e)).filter((d) => isCorporateEmailDomain(d));
+    const otherCompanyNorm = normalizeCompanyToken(other.companyName || other.company);
+
+    const sameCompany =
+      (targetRuc && otherRuc && targetRuc === otherRuc) ||
+      otherEmails.some((e) => targetEmails.has(e)) ||
+      otherDomains.some((d) => targetDomains.has(d)) ||
+      (targetCompanyNorm && targetCompanyNorm.length >= 4 && targetCompanyNorm === otherCompanyNorm);
+
+    if (!sameCompany) continue;
+
+    if (other.renewedFromJobId && other.renewedFromJobId === targetJob.id) {
+      return other;
+    }
+    const otherCreatedMs = Date.parse(other.createdAt || other.publishedAt || '') || 0;
+    if (otherCreatedMs > targetCreatedMs) {
+      return other;
+    }
+  }
+  return null;
+}
+
+export async function getJobEngagementStats(jobId) {
+  const cleanId = String(jobId || '').trim();
+  const kv = getUpstashConfig();
+  if (!cleanId || !kv) return { cvCount: 0, clicksCount: 0 };
+  try {
+    const res = await upstashCmd(
+      kv,
+      'MGET',
+      `vakania_job_cv_count:${cleanId}`,
+      `vakania_job_clicks:${cleanId}`
+    );
+    return {
+      cvCount: Number(res?.[0] || 0),
+      clicksCount: Number(res?.[1] || 0)
+    };
+  } catch {
+    return { cvCount: 0, clicksCount: 0 };
+  }
+}
+
+export async function markPublicationExpiredInStorage(record) {
+  if (!record || !record.id) return;
+  const nowIso = new Date().toISOString();
+  const updated = { ...record, status: 'expired', is_active: false, updatedAt: nowIso };
+  const kv = getUpstashConfig();
+  if (kv) {
+    await upstashCmd(kv, 'SET', `vakania_pub:${updated.id}`, JSON.stringify(updated));
+    await upstashCmd(kv, 'SADD', 'vakania_expired_direct_ids', updated.id);
+    await upstashCmd(kv, 'SREM', 'vakania_active_direct_ids', updated.id);
+  }
+  const sb = getSupabaseConfig();
+  if (sb) {
+    await fetch(`${sb.url}/rest/v1/direct_publications?id=eq.${encodeURIComponent(updated.id)}`, {
+      method: 'PATCH',
+      headers: { apikey: sb.key, Authorization: `Bearer ${sb.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'expired', updated_at: nowIso })
+    }).catch(() => null);
+  }
+}
+
+function buildLifecycleEmailContent({ record, stage, expYmd, todayLima, stats, offerUrl }) {
+  const title = record.title || 'Tu vacante';
+  const company = record.companyName || record.company || 'su empresa';
+  const ref = record.referenceCode || `VK-${String(record.id || '').slice(0, 8).toUpperCase()}`;
+  const jobDirectUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
+  const expHuman = formatLimaDateHuman(expYmd);
+  const todayHuman = formatLimaDateHuman(todayLima);
+  const engagementLine = stats.cvCount > 0
+    ? `Además, tu aviso ya generó ${stats.cvCount === 1 ? '1 postulación directa con CV' : `${stats.cvCount} postulaciones con CV`} en Vakania.`
+    : 'Durante estos días tu aviso estuvo visible en nuestro buscador y redes para candidatos de todo el Perú.';
+
+  if (stage === 'day_minus_1') {
+    const subject = stats.cvCount > 0
+      ? `Ya recibiste postulantes en Vakania — tu vacante vence mañana (${expHuman})`
+      : `Tu vacante "${title}" vence mañana (${expHuman}) en Vakania`;
+    const htmlContent = `
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #dce4ef;border-radius:14px;overflow:hidden;background:#ffffff;">
+        <div style="background:#102a4c;color:#ffffff;padding:20px 24px;">
+          <h2 style="margin:0;font-size:18px;">Tu vacante vence mañana (${escapeHtml(expHuman)})</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#7de2cf;">${escapeHtml(title)} · Código ${escapeHtml(ref)}</p>
+        </div>
+        <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
+          <p>Hola equipo de <strong>${escapeHtml(company)}</strong>,</p>
+          <p>Te avisamos que tu vacante <strong>${escapeHtml(title)}</strong> (<a href="${escapeHtml(jobDirectUrl)}">ver aviso</a>) vence mañana <strong>${escapeHtml(expHuman)}</strong>.</p>
+          <p>${escapeHtml(engagementLine)}</p>
+          <p>Si aún siguen buscando candidatos o desean publicar nuevos puestos, dejamos tus datos listos para renovar en 1 clic sin volver a llenar todo el formulario:</p>
+          <div style="background:#f6f8fb;border:1px solid #dce4ef;border-radius:10px;padding:12px 14px;margin:14px 0;">
+            <p style="margin:4px 0;">• <strong>Plan Básico (S/ 5):</strong> 15 días más activa.</p>
+            <p style="margin:4px 0;">• <strong>Pack Reclutador (S/ 12):</strong> 3 vacantes × 15 días (S/ 4 por aviso).</p>
+          </div>
+          <div style="text-align:center;margin:20px 0;">
+            <a href="${escapeHtml(offerUrl)}" style="display:inline-block;background:#0b6b5c;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px;">
+              Renovar vacante ahora (desde S/ 5) →
+            </a>
+          </div>
+          <p style="font-size:12px;color:#60708c;">Pago directo por Yape sin comisiones por postulante · Consultas: contacto@vakania.com</p>
+        </div>
+      </div>
+    `;
+    const textContent = [
+      `Hola equipo de ${company}:`,
+      `Tu vacante "${title}" (${ref}) vence mañana ${expHuman}. ${engagementLine}`,
+      `Para renovarla 15 días más por S/ 5 (o elegir Pack 3 vacantes por S/ 12) con tus datos ya cargados, entra aquí:`,
+      offerUrl,
+      `Equipo Vakania · contacto@vakania.com`
+    ].join('\n\n');
+    return { subject, htmlContent, textContent };
+  }
+
+  if (stage === 'day_0') {
+    const subject = `Último día: tu vacante "${title}" vence hoy en Vakania (${ref})`;
+    const htmlContent = `
+      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #fde68a;border-radius:14px;overflow:hidden;background:#ffffff;">
+        <div style="background:#b45309;color:#ffffff;padding:20px 24px;">
+          <h2 style="margin:0;font-size:18px;">Último día activo · Vence hoy (${escapeHtml(expHuman)})</h2>
+          <p style="margin:6px 0 0;font-size:13px;color:#fef3c7;">${escapeHtml(title)} · Código ${escapeHtml(ref)}</p>
+        </div>
+        <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
+          <p>Hola equipo de <strong>${escapeHtml(company)}</strong>,</p>
+          <p>Hoy es el <strong>último día</strong> en que tu vacante <strong>${escapeHtml(title)}</strong> permanecerá visible en Vakania antes de cerrarse automáticamente.</p>
+          <p>${escapeHtml(engagementLine)}</p>
+          <p>Si todavía necesitas seguir recibiendo CVs, renuévala hoy con tus datos ya prellenados:</p>
+          <div style="text-align:center;margin:20px 0;">
+            <a href="${escapeHtml(offerUrl)}" style="display:inline-block;background:#0b6b5c;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px;">
+              Renovar 15 días más por S/ 5 →
+            </a>
+          </div>
+          <p style="font-size:12px;color:#60708c;">También disponible Pack Reclutador (3 vacantes × 15 días por S/ 12) · contacto@vakania.com</p>
+        </div>
+      </div>
+    `;
+    const textContent = [
+      `Hola equipo de ${company}:`,
+      `Hoy ${expHuman} es el último día de tu vacante "${title}" (${ref}) en Vakania. ${engagementLine}`,
+      `Renuévala 15 días más por S/ 5 (datos ya cargados) aquí:`,
+      offerUrl,
+      `Equipo Vakania · contacto@vakania.com`
+    ].join('\n\n');
+    return { subject, htmlContent, textContent };
+  }
+
+  // stage === 'day_plus_1_promo4'
+  const subject = `Solo por hoy S/ 4 (antes S/ 5): renueva tu vacante "${title}" en Vakania`;
+  const htmlContent = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #9ad4c7;border-radius:14px;overflow:hidden;background:#ffffff;">
+      <div style="background:#0b6b5c;color:#ffffff;padding:20px 24px;">
+        <span style="display:inline-block;background:#ffffff;color:#0b6b5c;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;text-transform:uppercase;">Oferta solo por hoy · ${escapeHtml(todayHuman)}</span>
+        <h2 style="margin:8px 0 0;font-size:19px;">Renueva tu vacante por S/ 4 (antes S/ 5)</h2>
+        <p style="margin:6px 0 0;font-size:13px;color:#d1fae5;">${escapeHtml(title)} · 15 días más en Vakania</p>
+      </div>
+      <div style="padding:20px 24px;font-size:13px;color:#12213f;line-height:1.65;">
+        <p>Hola equipo de <strong>${escapeHtml(company)}</strong>,</p>
+        <p>Tu vacante <strong>${escapeHtml(title)}</strong> cerró ayer en Vakania y notamos que aún no la has renovado ni publicado otra.</p>
+        <p>${escapeHtml(engagementLine)}</p>
+        <div style="background:#f0f9f6;border:1px solid #9ad4c7;border-radius:12px;padding:14px 16px;margin:14px 0;text-align:center;">
+          <p style="margin:0;font-size:12px;color:#0b4f44;font-weight:700;">DESCUENTO DE HOY (${escapeHtml(todayHuman)} HASTA LAS 11:59 P. M.)</p>
+          <p style="margin:6px 0 0;font-size:20px;font-weight:900;color:#102a4c;">
+            <span style="text-decoration:line-through;color:#94a3b8;font-size:15px;font-weight:600;margin-right:6px;">S/ 5</span>
+            S/ 4 PEN · 15 días activa
+          </p>
+        </div>
+        <p>Este enlace abre tu aviso ya prellenado con la tarifa rebajada de <strong>S/ 4</strong> aplicada automáticamente solo por hoy:</p>
+        <div style="text-align:center;margin:20px 0;">
+          <a href="${escapeHtml(offerUrl)}" style="display:inline-block;background:#0b6b5c;color:#ffffff;text-decoration:none;font-weight:800;padding:13px 24px;border-radius:10px;font-size:14px;">
+            Renovar solo por hoy a S/ 4 →
+          </a>
+        </div>
+        <p style="font-size:12px;color:#60708c;">Pago directo vía Yape (sin comisiones por postulante). Válido únicamente hoy ${escapeHtml(todayHuman)} · contacto@vakania.com</p>
+      </div>
+    </div>
+  `;
+  const textContent = [
+    `Hola equipo de ${company}:`,
+    `Tu vacante "${title}" (${ref}) venció ayer y aún no registras renovación ni un nuevo aviso.`,
+    `SOLO POR HOY (${todayHuman} hasta medianoche): te rebajamos el Plan Básico de S/ 5 a S/ 4 PEN para reactivarla 15 días más.`,
+    `Abre este enlace exclusivo con tus datos cargados y el descuento de S/ 4 activo:`,
+    offerUrl,
+    `Equipo Vakania · contacto@vakania.com`
+  ].join('\n\n');
+
+  return { subject, htmlContent, textContent };
+}
+
+export async function runRenewalLifecycleSweep({ dryRun = false, forceJobId = '' } = {}) {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const todayLima = toLimaDateStr(now);
+  const { records, backend } = await listAllDirectPublicationsForLifecycle();
+  const kv = getUpstashConfig();
+  const summary = {
+    ok: true,
+    dryRun: Boolean(dryRun),
+    backend,
+    todayLima,
+    checkedCount: records.length,
+    sent: [],
+    skipped: [],
+    expiredUpdated: []
+  };
+
+  for (const rec of records) {
+    if (!rec || !rec.id) continue;
+    if (forceJobId && rec.id !== forceJobId) continue;
+    if (!['active', 'expired'].includes(rec.status)) {
+      summary.skipped.push({ id: rec.id, reason: `status_${rec.status}` });
+      continue;
+    }
+
+    const expSource = rec.closingDate || rec.expiresAt;
+    if (!expSource) {
+      summary.skipped.push({ id: rec.id, reason: 'missing_expiration' });
+      continue;
+    }
+    const expYmd = toLimaDateStr(expSource);
+    const diffDays = diffLimaCalendarDays(expYmd, todayLima);
+    if (diffDays === null) {
+      summary.skipped.push({ id: rec.id, reason: 'invalid_expiration' });
+      continue;
+    }
+
+    // Marcar automáticamente como expirada en almacenamiento si ya venció su fecha/hora
+    const expMs = Date.parse(expSource);
+    const isPastExpiration = (!Number.isNaN(expMs) && expMs < now.getTime()) || diffDays < 0;
+    if (rec.status === 'active' && isPastExpiration && !dryRun) {
+      await markPublicationExpiredInStorage(rec);
+      rec.status = 'expired';
+      summary.expiredUpdated.push(rec.id);
+    }
+
+    let stage = null;
+    if (diffDays === 1 && rec.status === 'active') stage = 'day_minus_1';
+    else if (diffDays === 0 && rec.status === 'active') stage = 'day_0';
+    else if (diffDays === -1) stage = 'day_plus_1_promo4';
+
+    if (!stage) {
+      summary.skipped.push({ id: rec.id, diffDays, reason: 'outside_email_window' });
+      continue;
+    }
+
+    const toEmail = rec.communicationEmail || rec.companyEmail || rec.employer_email;
+    if (!toEmail) {
+      summary.skipped.push({ id: rec.id, stage, reason: 'missing_email' });
+      continue;
+    }
+
+    // Solo si NO renovó ni publicó otra vacante
+    const followup = findCompanyFollowupPublication(rec, records);
+    if (followup) {
+      summary.skipped.push({
+        id: rec.id,
+        stage,
+        reason: 'already_renewed_or_new_job',
+        followupId: followup.id,
+        followupStatus: followup.status
+      });
+      continue;
+    }
+
+    // Evitar duplicados en la misma etapa (por Upstash lock + registro)
+    const lockKey = `vakania_lifecycle_sent:${rec.id}:${stage}`;
+    let alreadySent = Boolean(rec.lifecycleEmailsSent?.[stage]);
+    if (!alreadySent && kv) {
+      const existingLock = await upstashCmd(kv, 'GET', lockKey).catch(() => null);
+      if (existingLock) alreadySent = true;
+    }
+    if (alreadySent) {
+      summary.skipped.push({ id: rec.id, stage, reason: 'already_sent' });
+      continue;
+    }
+
+    const stats = await getJobEngagementStats(rec.id);
+    const offerToken = stage === 'day_plus_1_promo4'
+      ? signRenewalOfferToken({ jobId: rec.id, mode: 'promo4', pricePen: 4, validDay: todayLima })
+      : signRenewalOfferToken({ jobId: rec.id, mode: 'renew5', pricePen: 5, validDay: addLimaCalendarDays(expYmd, 14) });
+
+    if (!offerToken) {
+      summary.skipped.push({ id: rec.id, stage, reason: 'missing_signing_secret' });
+      continue;
+    }
+
+    const offerParams = new URLSearchParams({
+      renovar: '1',
+      jobId: rec.id,
+      plan: 'basic',
+      oferta: offerToken
+    });
+    const offerUrl = `https://vakania.com/?${offerParams.toString()}`;
+    const emailPayload = buildLifecycleEmailContent({
+      record: rec,
+      stage,
+      expYmd,
+      todayLima,
+      stats,
+      offerUrl
+    });
+
+    if (dryRun) {
+      summary.sent.push({
+        id: rec.id,
+        toEmail,
+        stage,
+        subject: emailPayload.subject,
+        offerUrl,
+        stats,
+        dryRun: true
+      });
+      continue;
+    }
+
+    const mailRes = await sendViaBrevo({
+      toEmail,
+      toName: rec.companyName || 'Empresa',
+      bccEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+      replyToEmail: process.env.ADMIN_EMAIL || 'contacto@vakania.com',
+      replyToName: 'Vakania',
+      subject: emailPayload.subject,
+      htmlContent: emailPayload.htmlContent,
+      textContent: emailPayload.textContent
+    }).catch((err) => ({ ok: false, error: err?.message || 'brevo_error' }));
+
+    if (mailRes?.ok) {
+      if (kv) {
+        await upstashCmd(kv, 'SET', lockKey, nowIso);
+        const updatedRec = {
+          ...rec,
+          lifecycleEmailsSent: {
+            ...(rec.lifecycleEmailsSent || {}),
+            [stage]: nowIso
+          },
+          updatedAt: nowIso
+        };
+        await upstashCmd(kv, 'SET', `vakania_pub:${rec.id}`, JSON.stringify(updatedRec));
+      }
+      summary.sent.push({
+        id: rec.id,
+        toEmail,
+        stage,
+        subject: emailPayload.subject,
+        messageId: mailRes.data?.messageId || null
+      });
+    } else {
+      summary.skipped.push({
+        id: rec.id,
+        stage,
+        reason: 'send_failed',
+        details: mailRes?.data || mailRes?.error || 'unknown'
+      });
+    }
+  }
+
+  return summary;
 }

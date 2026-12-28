@@ -131,6 +131,9 @@ export default async function handler(req, res) {
   }
 
   const planConfig = resolvePlan(record.plan) || { label: record.plan || 'Plan', pricePen: 0 };
+  const effectivePricePen = Number.isFinite(Number(record.customPricePen))
+    ? Number(record.customPricePen)
+    : Number(planConfig.pricePen || 0);
   const notifyEmail = record.communicationEmail || record.companyEmail || '-';
   const directUrl = `https://vakania.com/?id=${encodeURIComponent(record.id)}`;
 
@@ -153,7 +156,7 @@ export default async function handler(req, res) {
       action === 'approve'
         ? {
             heading: 'Confirmar aprobación y publicación',
-            subtitle: `Código ${ref || record.referenceCode} · ${planConfig.label} (S/${planConfig.pricePen})`,
+            subtitle: `Código ${ref || record.referenceCode} · ${planConfig.label} (S/${effectivePricePen})`,
             tone: 'green',
             btnText: '✓ Confirmar: aprobar, publicar y avisar al cliente',
             btnClass: 'btn-green',
@@ -162,7 +165,7 @@ export default async function handler(req, res) {
         : action === 'payment_error'
           ? {
               heading: 'Reportar error en comprobante Yape',
-              subtitle: `Código ${ref || record.referenceCode} · S/${planConfig.pricePen} PEN`,
+              subtitle: `Código ${ref || record.referenceCode} · S/${effectivePricePen} PEN`,
               tone: 'red',
               btnText: '✕ Confirmar: enviar aviso de error de pago',
               btnClass: 'btn-red',
@@ -188,7 +191,7 @@ export default async function handler(req, res) {
             <p><strong>Empresa:</strong> ${escapeHtml(record.companyName)}</p>
             <p><strong>Cargo:</strong> ${escapeHtml(record.title)}</p>
             <p><strong>Ubicación / Sector:</strong> ${escapeHtml(record.location)} · ${escapeHtml(record.category)}</p>
-            <p><strong>Plan:</strong> ${escapeHtml(planConfig.label)} (S/${escapeHtml(planConfig.pricePen)})</p>
+            <p><strong>Plan:</strong> ${escapeHtml(planConfig.label)} (S/${escapeHtml(effectivePricePen)})</p>
             <p><strong>Correo destino (aviso):</strong> ${escapeHtml(notifyEmail)}</p>
             <p><strong>Correo CVs:</strong> ${escapeHtml(record.companyEmail || '-')}</p>
             ${record.proofOperationNumber ? `<p><strong>N.º operación Yape reportado:</strong> ${escapeHtml(record.proofOperationNumber)}</p>` : ''}
