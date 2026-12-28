@@ -164,6 +164,20 @@ const DEPARTMENTS_PERU = [
   'Pasco', 'Tumbes', 'Callao'
 ];
 
+const FACEBOOK_PAGE_URL = 'https://www.facebook.com/vakania';
+
+const buildFacebookShareUrl = (targetUrl, quote = '') => {
+  const params = new URLSearchParams({ u: targetUrl || 'https://vakania.com/' });
+  if (quote) params.set('quote', quote);
+  return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`;
+};
+
+const FacebookIcon = ({ className = 'w-4 h-4' }) => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M13.5 21v-8.2h2.75l.41-3.2H13.5V7.56c0-.93.26-1.56 1.59-1.56h1.7V3.14c-.3-.04-1.31-.14-2.49-.14-2.46 0-4.15 1.5-4.15 4.26v2.34H7.36v3.2h2.79V21h3.35Z" />
+  </svg>
+);
+
 const PUBLISH_PLANS = [
   {
     id: 'free',
@@ -1681,8 +1695,10 @@ export default function App() {
     });
   };
 
+  const getJobShareUrl = (job) => `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
+
   const handleCopyLink = (job) => {
-    const shareableUrl = `${window.location.origin}/?id=${encodeURIComponent(job.id)}`;
+    const shareableUrl = getJobShareUrl(job);
     navigator.clipboard.writeText(shareableUrl).then(() => {
       showToast('Enlace directo copiado al portapapeles.');
     }).catch(() => {
@@ -2272,8 +2288,41 @@ export default function App() {
             aria-label="Copiar enlace directo"
             title="Copiar enlace directo"
           >
-            <Share2 className="w-4 h-4" />
+            <Copy className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="detail-share-bar" aria-label="Compartir o seguir en Facebook">
+          <span className="detail-share-label">¿Útil para alguien?</span>
+          <div className="detail-share-actions">
+            <a
+              href={buildFacebookShareUrl(
+                getJobShareUrl(selectedJob),
+                `${selectedJob.title} en ${selectedJob.company} — Postula en Vakania`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => showToast('Abriendo Facebook para compartir esta vacante.')}
+              className="detail-share-fb"
+              aria-label="Compartir esta vacante en Facebook"
+              title="Publicar o enviar esta vacante por Facebook"
+            >
+              <FacebookIcon className="w-3.5 h-3.5" />
+              <span>Compartir en Facebook</span>
+            </a>
+            <a
+              href={FACEBOOK_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="detail-share-page"
+              aria-label="Seguir a Vakania en Facebook"
+              title="Ver más vacantes diarias en facebook.com/vakania"
+            >
+              <FacebookIcon className="w-3.5 h-3.5" />
+              <span>Seguir a /vakania</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
 
         <h4>Sobre esta oportunidad</h4>
@@ -2509,6 +2558,18 @@ export default function App() {
           </nav>
 
           <div className="nav-actions">
+            <a
+              href={FACEBOOK_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="fb-header-link"
+              aria-label="Síguenos en Facebook (/vakania)"
+              title="Síguenos en Facebook · facebook.com/vakania"
+            >
+              <FacebookIcon className="w-4 h-4" />
+              <span className="fb-header-label">Facebook</span>
+            </a>
+
             <button
               className={`saved-button ${onlySaved ? 'is-active' : ''}`}
               type="button"
@@ -2620,6 +2681,16 @@ export default function App() {
             >
               Ayuda y contacto
             </button>
+            <a
+              href={FACEBOOK_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mobile-fb-link"
+              onClick={() => setShowMobileMenu(false)}
+            >
+              <FacebookIcon className="w-4 h-4" />
+              <span>Síguenos en Facebook (/vakania)</span>
+            </a>
           </div>
         )}
       </header>
@@ -2758,6 +2829,17 @@ export default function App() {
                 <RefreshCw className={`w-3 h-3 ${isRefreshingLive ? 'animate-spin' : ''}`} />
                 <span>{isRefreshingLive ? 'Actualizando…' : 'Actualizar'}</span>
               </button>
+              <a
+                href={FACEBOOK_PAGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="proof-fb-link"
+                aria-label="Página oficial de Vakania en Facebook"
+                title="Síguenos en Facebook (/vakania)"
+              >
+                <FacebookIcon className="w-3.5 h-3.5" />
+                <span>/vakania</span>
+              </a>
             </p>
           </div>
         </section>
@@ -3192,6 +3274,29 @@ export default function App() {
               </span>
             </a>
             <p>Bolsa de búsqueda de empleos y convocatorias laborales reales en los 25 departamentos del Perú.</p>
+            <div className="footer-social-actions">
+              <a
+                href={FACEBOOK_PAGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-fb-btn"
+                aria-label="Síguenos en Facebook (facebook.com/vakania)"
+              >
+                <FacebookIcon className="w-4 h-4" />
+                <span>Síguenos en Facebook · /vakania</span>
+              </a>
+              <a
+                href={buildFacebookShareUrl('https://vakania.com/', 'Vakania · Bolsa de empleos en Perú con vacantes verificadas en los 25 departamentos')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-fb-share"
+                aria-label="Compartir Vakania en Facebook"
+                title="Recomienda Vakania en tu Facebook"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Compartir web</span>
+              </a>
+            </div>
           </div>
           <div>
             <strong>Personas</strong>
