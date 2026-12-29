@@ -2953,6 +2953,9 @@ export default function App() {
             if (selectedSector !== 'ALL') activeChips.push({ key: 'sec', label: `Sector: ${selectedSector}`, clear: () => setSelectedSector('ALL') });
             if (selectedSoftware !== 'ALL') activeChips.push({ key: 'sw', label: `Herramienta: ${selectedSoftware}`, clear: () => setSelectedSoftware('ALL') });
             for (const mod of selectedModalities) activeChips.push({ key: `mod-${mod}`, label: mod, clear: () => toggleModality(mod) });
+            if (quickFilter === 'private') activeChips.push({ key: 'qf-priv', label: 'Sector privado', clear: () => applyQuickFilter('all') });
+            if (quickFilter === 'public') activeChips.push({ key: 'qf-pub', label: 'Sector público', clear: () => applyQuickFilter('all') });
+            if (quickFilter === 'remote') activeChips.push({ key: 'qf-rem', label: 'Remoto', clear: () => applyQuickFilter('all') });
             if (dateFilter !== 'all') activeChips.push({ key: 'date', label: dateFilter === 'today' ? 'Publicadas hoy' : 'Últimos 7 días', clear: () => setDateFilter('all') });
             if (onlyWithSalary) activeChips.push({ key: 'sal', label: 'Con sueldo publicado', clear: () => { setOnlyWithSalary(false); if (quickFilter === 'salary') setQuickFilter('all'); } });
             if (onlySaved) activeChips.push({ key: 'saved', label: 'Solo guardados', clear: () => setOnlySaved(false) });
@@ -5075,7 +5078,7 @@ export default function App() {
       )}
 
       {/* Botón flotante discreto volver arriba */}
-      {scrolledPastHero && !showMobileDetail && !showPublishModal && !legalModal && !contactModal && (
+      {scrolledPastHero && !showMobileDetail && !showPublishModal && !legalModal && !showContactModal && (
         <button
           type="button"
           className="back-to-top-btn"

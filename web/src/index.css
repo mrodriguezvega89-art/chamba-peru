@@ -1573,8 +1573,33 @@
   .vk-hero::after {
     background: linear-gradient(90deg, rgba(11, 29, 57, .96) 0%, rgba(14, 37, 69, .86) 56%, rgba(16, 37, 64, .28) 100%);
   }
+  .quick-filters .vk-container { gap: 10px; }
+  .filter-pills { gap: 7px; padding-right: 4px; }
+  .filter-pill { padding: 6px 10px; font-size: 11.5px; }
+  .filter-pills-scroller::after,
+  .filter-scroll-hint { display: none; }
+  .hero-grid { grid-template-columns: 1fr; padding: 22px 0 18px; }
+  .vk-hero h1 { max-width: 570px; }
+  .search-card { grid-template-columns: 1fr auto; }
+  .search-keyword { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
+  .search-location { padding-left: 15px; }
+  .hero-meta { margin-top: 10px; }
+  .proof-grid { flex-wrap: wrap; gap: 8px 20px; padding: 10px 0; }
+  .proof-status { width: 100%; margin: 0; }
+  .job-layout { grid-template-columns: minmax(0, 1fr); }
+  .filters-panel { display: none; position: static; max-height: none; overflow: visible; }
+  .filters-panel.open { display: block; }
+  .filters-mobile { display: inline-flex; min-height: 44px; }
+  .jobs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .job-detail { position: relative; top: 0; max-height: none; order: 3; min-height: 0; }
+  .two-column { gap: 44px; }
+  .employer-card { grid-template-columns: 1fr; gap: 29px; }
+}
+
+@media (max-width: 680px) {
   .filter-pills-scroller::after {
     content: "";
+    display: block;
     position: absolute;
     top: 0;
     right: 0;
@@ -1598,22 +1623,6 @@
     pointer-events: none;
   }
   .filter-pills { padding-right: 26px; }
-  .hero-grid { grid-template-columns: 1fr; padding: 22px 0 18px; }
-  .vk-hero h1 { max-width: 570px; }
-  .search-card { grid-template-columns: 1fr auto; }
-  .search-keyword { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
-  .search-location { padding-left: 15px; }
-  .hero-meta { margin-top: 10px; }
-  .proof-grid { flex-wrap: wrap; gap: 8px 20px; padding: 10px 0; }
-  .proof-status { width: 100%; margin: 0; }
-  .job-layout { grid-template-columns: minmax(0, 1fr); }
-  .filters-panel { display: none; position: static; max-height: none; overflow: visible; }
-  .filters-panel.open { display: block; }
-  .filters-mobile { display: inline-flex; min-height: 44px; }
-  .jobs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .job-detail { position: relative; top: 0; max-height: none; order: 3; min-height: 0; }
-  .two-column { gap: 44px; }
-  .employer-card { grid-template-columns: 1fr; gap: 29px; }
 }
 
 @media (max-width: 600px) {
