@@ -165,6 +165,7 @@ const DEPARTMENTS_PERU = [
 ];
 
 const FACEBOOK_PAGE_URL = 'https://www.facebook.com/vakania';
+const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029VbF8WNL0AgWFGvTEj82f';
 
 const buildFacebookShareUrl = (targetUrl, quote = '') => {
   const params = new URLSearchParams({ u: targetUrl || 'https://vakania.com/' });
@@ -172,9 +173,22 @@ const buildFacebookShareUrl = (targetUrl, quote = '') => {
   return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`;
 };
 
+const buildWhatsAppShareUrl = (targetUrl, job) => {
+  const text = job
+    ? `📢 *${job.title}*\n🏢 ${job.company} · 📍 ${job.location || 'Perú'}\n✅ Postula gratis directo aquí:\n👉 ${targetUrl}`
+    : `📢 Encuentra vacantes verificadas en todo el Perú en Vakania:\n👉 ${targetUrl}`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+};
+
 const FacebookIcon = ({ className = 'w-4 h-4' }) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="currentColor">
     <path d="M13.5 21v-8.2h2.75l.41-3.2H13.5V7.56c0-.93.26-1.56 1.59-1.56h1.7V3.14c-.3-.04-1.31-.14-2.49-.14-2.46 0-4.15 1.5-4.15 4.26v2.34H7.36v3.2h2.79V21h3.35Z" />
+  </svg>
+);
+
+const WhatsAppIcon = ({ className = 'w-4 h-4' }) => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="currentColor">
+    <path d="M12.04 2a9.93 9.93 0 0 0-8.46 15.17L2.5 21.5l4.46-1.06A9.94 9.94 0 1 0 12.04 2Zm5.8 14.07c-.24.69-1.42 1.32-1.97 1.4-.52.08-1.17.11-1.9-.12a17.2 17.2 0 0 1-1.72-.63c-3.03-1.31-5-4.38-5.15-4.58-.15-.21-1.23-1.64-1.23-3.13 0-1.49.78-2.22 1.06-2.52.27-.3.6-.38.8-.38h.58c.19 0 .44-.07.69.53.26.62.88 2.15.96 2.31.08.16.13.35.02.56-.11.21-.16.34-.32.52-.16.18-.34.4-.49.54-.16.16-.33.33-.14.65.19.32.85 1.4 1.83 2.27 1.26 1.12 2.32 1.47 2.65 1.63.33.16.52.14.71-.08.19-.22.81-.95 1.03-1.27.22-.33.43-.27.73-.16.3.11 1.9.9 2.23 1.06.33.16.55.24.63.38.08.14.08.81-.16 1.5Z" />
   </svg>
 );
 
@@ -2292,9 +2306,21 @@ export default function App() {
           </button>
         </div>
 
-        <div className="detail-share-bar" aria-label="Compartir o seguir en Facebook">
+        <div className="detail-share-bar" aria-label="Compartir o seguir vacante en redes">
           <span className="detail-share-label">¿Útil para alguien?</span>
           <div className="detail-share-actions">
+            <a
+              href={buildWhatsAppShareUrl(getJobShareUrl(selectedJob), selectedJob)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => showToast('Abriendo WhatsApp para compartir esta vacante.')}
+              className="detail-share-wa"
+              aria-label="Compartir esta vacante por WhatsApp"
+              title="Enviar esta vacante por WhatsApp o Canal"
+            >
+              <WhatsAppIcon className="w-3.5 h-3.5" />
+              <span>Compartir en WhatsApp</span>
+            </a>
             <a
               href={buildFacebookShareUrl(
                 getJobShareUrl(selectedJob),
@@ -2308,19 +2334,18 @@ export default function App() {
               title="Publicar o enviar esta vacante por Facebook"
             >
               <FacebookIcon className="w-3.5 h-3.5" />
-              <span>Compartir en Facebook</span>
+              <span>Facebook</span>
             </a>
             <a
-              href={FACEBOOK_PAGE_URL}
+              href={WHATSAPP_CHANNEL_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="detail-share-page"
-              aria-label="Seguir a Vakania en Facebook"
-              title="Ver más vacantes diarias en facebook.com/vakania"
+              aria-label="Seguir Canal de WhatsApp de Vakania"
+              title="Recibe alertas diarias en nuestro Canal de WhatsApp"
             >
-              <FacebookIcon className="w-3.5 h-3.5" />
-              <span>Seguir a /vakania</span>
-              <ExternalLink className="w-3 h-3" />
+              <WhatsAppIcon className="w-3.5 h-3.5 text-[#16a34a]" />
+              <span>Canal</span>
             </a>
           </div>
         </div>
@@ -2518,7 +2543,7 @@ export default function App() {
       <a className="skip-link" href="#ofertas">Ir a las ofertas</a>
 
       {/* 1. Encabezado pegajoso claro estilo vakania-redesign */}
-      <header ref={headerRef} className="site-header">
+      <header ref={headerRef} className={`site-header ${scrolledPastHero ? 'is-scrolled' : ''}`}>
         <div className="nav-wrap">
           <a
             className="brand"
@@ -2558,17 +2583,30 @@ export default function App() {
           </nav>
 
           <div className="nav-actions">
-            <a
-              href={FACEBOOK_PAGE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="fb-header-link"
-              aria-label="Síguenos en Facebook (/vakania)"
-              title="Síguenos en Facebook · facebook.com/vakania"
-            >
-              <FacebookIcon className="w-4 h-4" />
-              <span className="fb-header-label">Facebook</span>
-            </a>
+            <div className="social-header-group" aria-label="Canales oficiales de Vakania">
+              <a
+                href={WHATSAPP_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wa-header-link"
+                aria-label="Canal de WhatsApp de Vakania"
+                title="Canal de WhatsApp · Recibe vacantes diarias"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                <span className="social-header-label">WhatsApp</span>
+              </a>
+              <a
+                href={FACEBOOK_PAGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="fb-header-link"
+                aria-label="Síguenos en Facebook (/vakania)"
+                title="Síguenos en Facebook · facebook.com/vakania"
+              >
+                <FacebookIcon className="w-4 h-4" />
+                <span className="social-header-label">Facebook</span>
+              </a>
+            </div>
 
             <button
               className={`saved-button ${onlySaved ? 'is-active' : ''}`}
@@ -2681,6 +2719,16 @@ export default function App() {
             >
               Ayuda y contacto
             </button>
+            <a
+              href={WHATSAPP_CHANNEL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mobile-wa-link"
+              onClick={() => setShowMobileMenu(false)}
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+              <span>Canal de WhatsApp (Alertas diarias)</span>
+            </a>
             <a
               href={FACEBOOK_PAGE_URL}
               target="_blank"
@@ -2830,6 +2878,17 @@ export default function App() {
                 <span>{isRefreshingLive ? 'Actualizando…' : 'Actualizar'}</span>
               </button>
               <a
+                href={WHATSAPP_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="proof-wa-link"
+                aria-label="Canal de WhatsApp de Vakania"
+                title="Únete al Canal de WhatsApp para recibir nuevas vacantes"
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5" />
+                <span>Canal WhatsApp</span>
+              </a>
+              <a
                 href={FACEBOOK_PAGE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -2886,6 +2945,40 @@ export default function App() {
               </button>
             </div>
           )}
+
+          {(() => {
+            const activeChips = [];
+            if (searchTerm.trim()) activeChips.push({ key: 'q', label: `Búsqueda: "${searchTerm.trim()}"`, clear: () => setSearchTerm('') });
+            if (selectedLocation !== 'ALL') activeChips.push({ key: 'loc', label: `Ubicación: ${selectedLocation}`, clear: () => setSelectedLocation('ALL') });
+            if (selectedSector !== 'ALL') activeChips.push({ key: 'sec', label: `Sector: ${selectedSector}`, clear: () => setSelectedSector('ALL') });
+            if (selectedSoftware !== 'ALL') activeChips.push({ key: 'sw', label: `Herramienta: ${selectedSoftware}`, clear: () => setSelectedSoftware('ALL') });
+            for (const mod of selectedModalities) activeChips.push({ key: `mod-${mod}`, label: mod, clear: () => toggleModality(mod) });
+            if (dateFilter !== 'all') activeChips.push({ key: 'date', label: dateFilter === 'today' ? 'Publicadas hoy' : 'Últimos 7 días', clear: () => setDateFilter('all') });
+            if (onlyWithSalary) activeChips.push({ key: 'sal', label: 'Con sueldo publicado', clear: () => { setOnlyWithSalary(false); if (quickFilter === 'salary') setQuickFilter('all'); } });
+            if (onlySaved) activeChips.push({ key: 'saved', label: 'Solo guardados', clear: () => setOnlySaved(false) });
+            if (activeChips.length === 0) return null;
+            return (
+              <div className="active-filters-strip" aria-label="Filtros aplicados">
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className="active-filter-chip"
+                    onClick={chip.clear}
+                    aria-label={`Quitar filtro ${chip.label}`}
+                  >
+                    <span>{chip.label}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                ))}
+                {activeChips.length > 1 && (
+                  <button type="button" className="active-filters-clear" onClick={clearAllFilters}>
+                    Limpiar todo
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="job-layout">
             {/* Columna 1: Filtros Laterales */}
@@ -2988,11 +3081,21 @@ export default function App() {
             {/* Columna 2: Lista de Vacantes */}
             <div className="jobs-list" id="jobs-list" aria-live="polite">
               {loading && (
-                <div className="empty-state">
-                  <Loader2 className="w-7 h-7 text-[#0b6b5c] animate-spin mx-auto mb-2" />
-                  <strong>Sincronizando oportunidades vigentes…</strong>
-                  <span>Consultando fuentes oficiales y empresas en Perú.</span>
-                </div>
+                <>
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="job-skeleton" aria-hidden="true">
+                      <div className="sk-row sk-badge" />
+                      <div className="sk-row sk-title" />
+                      <div className="sk-row sk-title-short" />
+                      <div className="sk-row sk-company" />
+                      <div className="sk-pills">
+                        <span className="sk-pill" />
+                        <span className="sk-pill" />
+                        <span className="sk-pill" />
+                      </div>
+                    </div>
+                  ))}
+                </>
               )}
 
               {error && (
@@ -3276,6 +3379,16 @@ export default function App() {
             <p>Bolsa de búsqueda de empleos y convocatorias laborales reales en los 25 departamentos del Perú.</p>
             <div className="footer-social-actions">
               <a
+                href={WHATSAPP_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-wa-btn"
+                aria-label="Únete al Canal de WhatsApp de Vakania"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                <span>Canal de WhatsApp</span>
+              </a>
+              <a
                 href={FACEBOOK_PAGE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -3283,7 +3396,7 @@ export default function App() {
                 aria-label="Síguenos en Facebook (facebook.com/vakania)"
               >
                 <FacebookIcon className="w-4 h-4" />
-                <span>Síguenos en Facebook · /vakania</span>
+                <span>Facebook · /vakania</span>
               </a>
               <a
                 href={buildFacebookShareUrl('https://vakania.com/', 'Vakania · Bolsa de empleos en Perú con vacantes verificadas en los 25 departamentos')}
@@ -4959,6 +5072,19 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Botón flotante discreto volver arriba */}
+      {scrolledPastHero && !showMobileDetail && !showPublishModal && !legalModal && !contactModal && (
+        <button
+          type="button"
+          className="back-to-top-btn"
+          aria-label="Volver arriba"
+          title="Volver arriba"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          <ChevronDown className="w-5 h-5 rotate-180" />
+        </button>
       )}
 
       {/* Notificación Toast */}

@@ -239,6 +239,15 @@ export default async function handler(req, res) {
         ? 'Pendiente: falta configurar FACEBOOK_PAGE_ID y FACEBOOK_PAGE_ACCESS_TOKEN en Vercel'
         : `No se pudo publicar (${fbRes?.error || 'error'})`;
 
+    const vacanteShareUrl = `https://vakania.com/vacante/${encodeURIComponent(updated.id)}`;
+    const waShareMessage = [
+      `📢 *${updated.title}*`,
+      `🏢 ${updated.companyName}`,
+      `📍 ${updated.location || 'Perú'} · ${updated.modality || 'Tiempo Completo'}`,
+      `✅ Postula gratis aquí 👉 ${vacanteShareUrl}`
+    ].join('\n');
+    const waShareHref = `https://wa.me/?text=${encodeURIComponent(waShareMessage)}`;
+
     return res.status(200).send(
       renderAdminHtmlPage({
         title: '¡Vacante aprobada y publicada!',
@@ -251,7 +260,10 @@ export default async function handler(req, res) {
             <p><strong>Facebook Vakania:</strong> ${escapeHtml(fbNote)}</p>
             <p><strong>Almacenamiento actualizado:</strong> ${escapeHtml(syncNote)}</p>
           </div>
-          <a href="${escapeHtml(directUrl)}" class="btn btn-green">Ver vacante publicada en Vakania →</a>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+            <a href="${escapeHtml(directUrl)}" class="btn btn-green" style="margin-top:0;">Ver vacante publicada →</a>
+            <a href="${escapeHtml(waShareHref)}" class="btn" style="margin-top:0;background:#16a34a;color:#ffffff;" target="_blank" rel="noopener noreferrer">Reenviar a Canal WhatsApp →</a>
+          </div>
         `
       })
     );
